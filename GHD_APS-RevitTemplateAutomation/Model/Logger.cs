@@ -2,7 +2,7 @@
 using System.IO;
 using System.Text;
 
-namespace GHD_RevitTemplateAutomation.RevitShared.Models
+namespace GHD_RevitTemplateAutomation.Models
 {
     public sealed class FileLogger : IDisposable
     {

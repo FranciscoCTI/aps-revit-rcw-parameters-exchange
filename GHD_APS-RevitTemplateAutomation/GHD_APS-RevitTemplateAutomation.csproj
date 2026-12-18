@@ -40,6 +40,7 @@
 
   <ItemGroup>
     <PackageReference Include="Autodesk.Forge.DesignAutomation" Version="6.0.2" />
+    <PackageReference Include="Autodesk.Forge.DesignAutomation.Revit" Version="2026.0.0" />
     <PackageReference Include="NPOI" Version="2.7.5" />
   </ItemGroup>
 

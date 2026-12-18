@@ -72,6 +72,9 @@
     <PackageReference Include="Autodesk.Forge.DesignAutomation.Revit" Version="2026.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GHD_APS-RevitTemplateAutomation\GHD_APS-RevitTemplateAutomation.csproj" />
+  </ItemGroup>
   <PropertyGroup>
     <PostBuildEvent>
 xcopy /Y /F "$(ProjectDir)ExportImportExcel.bundle\Contents\ExportImportExcel.addin" "$(AppData)\Autodesk\REVIT\Addins\2026\"

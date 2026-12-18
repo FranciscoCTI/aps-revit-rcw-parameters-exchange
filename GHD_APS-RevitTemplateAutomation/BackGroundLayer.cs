@@ -2,6 +2,7 @@
 using Autodesk.Revit.UI;
 using GHD_RevitTemplateAutomation.EventHandlers;
 using GHD_RevitTemplateAutomation.Helpers;
+using GHD_RevitTemplateAutomation.Models;
 using GHD_RevitTemplateAutomation.RevitShared.Models;
 using GHD_RevitTemplateAutomation.RevitShared.Models.Detective;
 using System;

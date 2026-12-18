@@ -37,6 +37,7 @@ using DesignAutomationFramework;
 using Autodesk.Revit.DB.Events;
 
 using libxl;
+using GHD_RevitTemplateAutomation;
 
 #endregion // Namespaces
 
@@ -44,13 +45,15 @@ namespace ExportImportExcel
 {
     [Autodesk.Revit.Attributes.Regeneration(Autodesk.Revit.Attributes.RegenerationOption.Manual)]
     [Autodesk.Revit.Attributes.Transaction(Autodesk.Revit.Attributes.TransactionMode.Manual)]
-    public class HandleParamsExcel : IExternalDBApplication
+    public class HandleParamsGHDAutomation : IExternalDBApplication
     {
         public const string FireRating = "Fire Rating";
         public const string Comments = "Comments";
 
         public ExternalDBApplicationResult OnStartup(ControlledApplication app)
         {
+            BackGroundLayer.Logger.Debug(message: "OnStartup method");
+
             DesignAutomationBridge.DesignAutomationReadyEvent += HandleDesignAutomationReadyEvent;
             return ExternalDBApplicationResult.Succeeded;
         }
@@ -68,17 +71,27 @@ namespace ExportImportExcel
         public bool ProcessParameters(DesignAutomationData data)
         {
             if (data == null)
+            {
+                BackGroundLayer.Logger.Debug(message: "The data in the designAutomationData is null");
                 throw new ArgumentNullException(nameof(data));
+            }
 
             Application rvtApp = data.RevitApp;
             if (rvtApp == null)
+            {
+                BackGroundLayer.Logger.Debug(message: "The Revit application is null");
                 throw new InvalidDataException(nameof(rvtApp));
+            }
 
             InputParams inputParams = InputParams.Parse("params.json");
             if (inputParams == null)
+            {
+                BackGroundLayer.Logger.Debug(message: "Cannot parse out input parameters correctly.");
                 throw new InvalidDataException("Cannot parse out input parameters correctly.");
+            }
 
             Console.WriteLine("Got the input json file sucessfully.");
+            BackGroundLayer.Logger.Debug(message: "Got the input json file sucessfully.");
 
             string region = string.IsNullOrEmpty(inputParams.Region) ? ModelPathUtils.CloudRegionUS : inputParams.Region;
             Console.WriteLine($"Input params -> Region: {region}, ProjectGuid: {inputParams.ProjectGuid}, ModelGuid: {inputParams.ModelGuid}");
@@ -96,6 +109,7 @@ namespace ExportImportExcel
                 catch (System.Exception ex)
                 {
                     lastRegionEx = ex;
+                    BackGroundLayer.Logger.Debug(message: $"Region '{candidateRegion}' failed: {ex.Message}");
                     Console.WriteLine($"Region '{candidateRegion}' failed: {ex.Message}");
                 }
             }
@@ -103,12 +117,14 @@ namespace ExportImportExcel
                 throw lastRegionEx;
             rvtApp.FailuresProcessing += OnFailuresProcessing;
 
-            Console.WriteLine("Revit starts openning Revit Cloud Model");
+            BackGroundLayer.Logger.Debug(message: "Revit starts openning Revit Cloud Model");
             Document doc = rvtApp.OpenDocumentFile(cloudModelPath, new OpenOptions());
             if (doc == null)
                 throw new InvalidOperationException("Could not open Revit Cloud Model.");
 
             Console.WriteLine("Revit Cloud Model is opened");
+            BackGroundLayer.Logger.Debug(message: "Revit Cloud Model is opened");
+            /*
             if (inputParams.Export)
             {
                 return ExportToExcel(rvtApp, doc, inputParams.IncludeFireRating, inputParams.IncludeComments);
@@ -117,161 +133,8 @@ namespace ExportImportExcel
             {
                 return ImportFromExcel(rvtApp, doc, inputParams.IncludeFireRating, inputParams.IncludeComments);
             }
-        }
+            */
 
-
-        public static bool ImportFromExcel(Application rvtApp, Document doc, bool includeFireRating, bool includeComments)
-        {
-            Book book = new BinBook();
-            book.load("input.xls");
-
-            if (includeFireRating)
-            {
-                // 1st sheet is FireRating
-                Sheet worksheet = book.getSheet(0);
-                if (worksheet == null)
-                {
-                    throw new FileLoadException("Could not get worksheet.");
-                }
-                using (Transaction t = new Transaction(doc))
-                {
-                    t.Start("Import FireRating parameters from Excel");
-                    // Starting from row 2, loop the rows and extract params.
-                    int id;
-                    string fireRatingValue;
-                    int row = 2;
-
-                    int count = worksheet.lastRow();
-                    Console.WriteLine("Total Row is: " + count);
-                    while (row < count)
-                    {
-                        try
-                        {
-                            // Extract relevant XLS values.
-                            Console.WriteLine("Read the Row: " + row.ToString());
-
-                            id = (int)worksheet.readNum(row, 1);
-                            if (0 >= id)
-                            {
-                                continue;
-                            }
-                            Console.WriteLine("Read the elemnt Id: " + id.ToString());
-
-                            // Read FireRating value
-                            fireRatingValue = worksheet.readStr(row, 5);
-                            Console.WriteLine("Read the fire rating value: " + fireRatingValue);
-
-                            // Get document's door element via Id
-                            ElementId elementId = new ElementId(id);
-                            Element doorType = doc.GetElement(elementId);
-
-                            // Set the param
-                            if (null != doorType)
-                            {
-                                Console.WriteLine("Read the fire rating value of the door: " + doorType.Id.ToString());
-                                Parameter fireRatingParam =  doorType.get_Parameter(BuiltInParameter.DOOR_FIRE_RATING);
-                                if( null != fireRatingParam)
-                                {
-                                    if (!fireRatingParam.IsReadOnly)
-                                    {
-                                        fireRatingParam.Set(fireRatingValue);
-                                        Console.WriteLine("write row: " + row.ToString() + " id: " + doorType.Id.Value.ToString() + " value: " + fireRatingParam.AsString());
-                                    }
-                                }
-                            }
-                            Console.WriteLine("Set the parameters of " + elementId.ToString());
-                        }
-                        catch (System.Exception e)
-                        {
-                            Console.WriteLine("Get the exception of " + e.Message);
-                            break;
-                        }
-                        ++row;
-                    }
-                    t.Commit();
-                    Console.WriteLine("Commit the FireRating opearation.");
-                }
-
-            }
-            if (includeComments)
-            {
-                // 2nd sheet is Comments
-                Sheet worksheet = book.getSheet(1);
-                if (worksheet == null)
-                {
-                    throw new FileLoadException("Could not get worksheet.");
-                }
-                using (Transaction t = new Transaction(doc))
-                {
-                    t.Start("Import Comments Values from Excel");
-                    // Starting from row 2, loop the rows and extract Id and FireRating param.
-                    int id;
-                    string comments;
-                    int row = 2;
-
-                    int count = worksheet.lastRow();
-                    Console.WriteLine("Total Row is: " + count);
-                    while (row < count)
-                    {
-                        try
-                        {
-                            // Extract relevant XLS values.
-                            Console.WriteLine("Read the Row: " + row.ToString());
-                            id = (int)worksheet.readNum(row, 1);
-                            if (0 >= id)
-                            {
-                                continue;
-                            }
-                            Console.WriteLine("Read the elemnt Id: " + id.ToString());
-
-                            // Read Door instance comments value
-                            comments = worksheet.readStr(row, 4);
-                            Console.WriteLine("Read the comments value: " + comments);
-
-                            ElementId elementId = new ElementId(id);
-                            Element door = doc.GetElement(elementId);
-
-                            // Set the param
-                            if (null != door)
-                            {
-                                Console.WriteLine("Read the comments value of the door: " + door.Id.ToString());
-                                Parameter commentsParam = door.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS);
-                                if (null != commentsParam)
-                                {
-                                    if (!commentsParam.IsReadOnly)
-                                    {
-                                        commentsParam.Set(comments);
-                                        Console.WriteLine("write row: " + row.ToString() + " id: " + door.Id.Value.ToString() + " value: " + commentsParam.AsString());
-                                    }
-                                }
-                            }
-                            Console.WriteLine("Set the parameters of " + elementId.ToString());
-                        }
-                        catch (System.Exception e)
-                        {
-                            Console.WriteLine("Get the exception of " + e.Message);
-                            break;
-                        }
-                        ++row;
-                    }
-                    t.Commit();
-                    Console.WriteLine("Commit the Comments opearation.");
-                }
-            }
-
-            if (doc.IsWorkshared) // work-shared/C4R model
-            {
-                SynchronizeWithCentralOptions swc = new SynchronizeWithCentralOptions();
-                swc.SetRelinquishOptions(new RelinquishOptions(true));
-                doc.SynchronizeWithCentral(new TransactWithCentralOptions(), swc);
-                Console.WriteLine($"***Syncing to Central is done!***");
-            }
-            else
-            {
-                // single user cloud model
-                doc.SaveCloudModel();
-            }
-            Console.WriteLine($"***Save Cloud Model/Sync to Cloud is done!***");
             return true;
         }
 
