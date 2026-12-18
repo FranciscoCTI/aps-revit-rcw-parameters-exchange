@@ -8,7 +8,7 @@ using GHD_APS_RevitTemplateAutomation.Views;
 namespace GHD_APS_RevitTemplateAutomation.Commands;
 
 [Transaction(TransactionMode.Manual)]
-public class HelloWorldCommand : IExternalCommand
+public class ExtractionCommand : IExternalCommand
 {
     public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
     {
