@@ -1,25 +1,32 @@
+using Autodesk.Forge.DesignAutomation;
+using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Events;
+using GHD_RevitTemplateAutomation;
+using libxl;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Xml.Linq;
-using Newtonsoft.Json;
-using libxl;
-
-using Autodesk.Revit.ApplicationServices;
-
-using Autodesk.Forge.DesignAutomation;
-using Autodesk.Revit.DB.Events;
 
 namespace GHD_APS_RevitTemplateAutomation.Helpers
 {
     public static class APSHelpers
     {
-        public static bool ExportToExcel(Application rvtApp, Document doc, bool includeFireRating, bool includeComments)
+        public static bool ExportToExcel(Application rvtApp, Document doc, bool includeFireRating, bool includeComments, Action<string>? log = null, bool saveToDesktop = true)
         {
-            Console.WriteLine("start create Excel.");
+            BackGroundLayer.Logger?.Debug("Inside the export to excel method...");
+
+            void Log(string message)
+            {
+                Console.WriteLine(message);
+                log?.Invoke(message);
+            }
+
+            Log("start create Excel.");
             Book book = new BinBook(); // use XmlBook() for xlsx
             if (null == book)
             {
@@ -36,6 +43,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
                 sheet.writeStr(1, 5, "Fire Rating");
 
                 List<Element> elems = GetTargetElements(doc, BuiltInCategory.OST_Doors, false);
+                Log($"Found {elems.Count} door types.");
                 // Loop through all elements and export each to an Excel row
 
                 int row = 2;
@@ -55,7 +63,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
                         if (fireRatingParam != null)
                         {
                             sheet.writeStr(row, 5, fireRatingParam.AsString());
-                            Console.WriteLine("write row " + row.ToString() + ":" + e.Id.Value.ToString() + "," + e.UniqueId + "," + symbol.FamilyName + "," + symbol.Name + "," + fireRatingParam.AsString());
+                            Log("write row " + row.ToString() + ":" + e.Id.Value.ToString() + "," + e.UniqueId + "," + symbol.FamilyName + "," + symbol.Name + "," + fireRatingParam.AsString());
                         }
                     }
                     ++row;
@@ -70,7 +78,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
                 sheet.writeStr(1, 3, "Instance Name");
                 sheet.writeStr(1, 4, "Comments");
 
-                Console.WriteLine("write comments");
+                Log("write comments");
 
                 List<Element> elems = GetTargetElements(doc, BuiltInCategory.OST_Doors, true);
                 // Loop through all elements and export each to an Excel row
@@ -87,16 +95,18 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
                     if (null != commentsParam)
                     {
                         sheet.writeStr(row, 4, commentsParam.AsString());
-                        Console.WriteLine("write row " + row.ToString() + ":" + e.Id.Value.ToString() + "," + e.UniqueId + "," + e.Name + "," + commentsParam.AsString());
+                        Log("write row " + row.ToString() + ":" + e.Id.Value.ToString() + "," + e.UniqueId + "," + e.Name + "," + commentsParam.AsString());
                     }
                     ++row;
                 }
             }
-            string outputPath = System.IO.Path.Combine(
+            string outputPath = saveToDesktop ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "result.xls") : "result.xls";
+            /*
                 Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                "result.xls");
+                "result.xls"); */
+            Log($"Saving Excel to: {outputPath}");
             book.save(outputPath);
-            Console.WriteLine("Excel App is created");
+            Log("Excel App is created");
             return true;
         }
 

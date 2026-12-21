@@ -249,8 +249,19 @@ router.post('/callback/designautomation', async (req, res, next) => {
     let workitemStatus = {
         'WorkitemId': req.body.id,
         'Status': "Success",
-        'ExtraInfo' : null
+        'ExtraInfo' : null,
+        'ReportLog' : null
     };
+    if (req.body.reportUrl) {
+        try {
+            const reportRes = await fetch(req.body.reportUrl);
+            if (reportRes.ok) {
+                workitemStatus.ReportLog = await reportRes.text();
+            }
+        } catch (reportErr) {
+            console.log('Failed to fetch Design Automation reportUrl:', reportErr);
+        }
+    }
     if (req.body.status === 'success') {
         const workitem = workitemList.find( (item) => {
             return item.workitemId === req.body.id;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 
@@ -6,28 +6,29 @@ namespace GHD_RevitTemplateAutomation.Models
 {
     public sealed class FileLogger : IDisposable
     {
-        private readonly string _filePath;
+        private readonly string? _filePath;
         private readonly object _sync = new Object();
-        private readonly string _appName;
+        private readonly string? _appName;
         private bool _disposed;
-        private StreamWriter _writer;
+        private StreamWriter? _writer;
         private readonly Encoding _encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-        public FileLogger(string filePath, string appName = null)
-        {
-            if (string.IsNullOrWhiteSpace(filePath))
-                throw new ArgumentException("filePath is required.", nameof(filePath));
+        public event Action<string>? LogWritten;
 
-            _filePath = Path.GetFullPath(filePath);
+        public FileLogger(string? filePath = null, string? appName = null)
+        {
             _appName = appName;
 
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
+            if (!string.IsNullOrWhiteSpace(filePath))
             {
-                // Safe even if the directory already exists
-                Directory.CreateDirectory(dir);
+                _filePath = Path.GetFullPath(filePath);
+                var dir = Path.GetDirectoryName(_filePath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    // Safe even if the directory already exists
+                    Directory.CreateDirectory(dir);
+                }
             }
-
         }
 
         public void Info(string message) => Write("INFO", message);
@@ -35,23 +36,22 @@ namespace GHD_RevitTemplateAutomation.Models
         public void Error(string message) => Write("ERROR", message);
         public void Debug(string message) => Write("DEBUG", message);
 
-        public void Error(Exception ex, string message = null)
+        public void Error(Exception ex, string? message = null)
         {
             var sb = new StringBuilder();
             if (!string.IsNullOrWhiteSpace(message))
                 sb.AppendLine(message);
             sb.AppendLine(ex.ToString());
             Write("ERROR", sb.ToString().TrimEnd());
-            Console.Beep(400, 300);
         }
 
         private void EnsureWriter()
         {
-            if (_writer != null) return;
+            if (_writer != null || string.IsNullOrWhiteSpace(_filePath)) return;
 
             lock (_sync)
             {
-                if (_writer != null) return;
+                if (_writer != null || string.IsNullOrWhiteSpace(_filePath)) return;
 
                 // Append creates the file if missing.
                 var fs = new FileStream(
@@ -72,9 +72,16 @@ namespace GHD_RevitTemplateAutomation.Models
 
             lock (_sync)
             {
-                EnsureWriter();
-                _writer.Write(line);
+                Console.Write(line);
+
+                if (!string.IsNullOrWhiteSpace(_filePath))
+                {
+                    EnsureWriter();
+                    _writer?.Write(line);
+                }
             }
+
+            LogWritten?.Invoke(line.TrimEnd());
         }
 
         private string FormatLine(string level, string message)
@@ -91,7 +98,11 @@ namespace GHD_RevitTemplateAutomation.Models
         public void Dispose()
         {
             _disposed = true;
-            // Nothing to dispose currently—kept for future extensibility.
+            lock (_sync)
+            {
+                _writer?.Dispose();
+                _writer = null;
+            }
             GC.SuppressFinalize(this);
         }
     }

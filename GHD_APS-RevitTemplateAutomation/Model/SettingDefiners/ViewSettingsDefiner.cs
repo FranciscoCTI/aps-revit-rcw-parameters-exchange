@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.DB;
+using Autodesk.Revit.DB;
 using GHD_RevitTemplateAutomation.Helpers;
 using GHD_RevitTemplateAutomation.Models;
 using GHD_RevitTemplateAutomation.RevitShared.Helpers;
@@ -56,7 +56,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.SettingDefiners
                 CreateViewType(row);
             }
 
-            BackGroundLayer.UIDoc.ActiveView = BackGroundLayer.CurrentView;
+            DesktopUIContext.UIDoc.ActiveView = BackGroundLayer.CurrentView;
 
             RemoveNonCompliantViewTypes();
             RemoveNonCompliantTemplates();
@@ -284,7 +284,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.SettingDefiners
             var activeView = BackGroundLayer.CurrentDoc.ActiveView;
             if (!(activeView is ViewPlan))
             {
-                BackGroundLayer.UIDoc.ActiveView = RevitViewsHelpers.GetLevelViewPlan(TypesHolder.Level);
+                DesktopUIContext.UIDoc.ActiveView = RevitViewsHelpers.GetLevelViewPlan(TypesHolder.Level);
             }
 
             if (TypesHolder.Level == null)
@@ -523,7 +523,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.SettingDefiners
                             {
                                 tz.Start();
 
-                                if (BackGroundLayer.UIDoc.ActiveView.GetTypeId() != itemToRemove.Id)
+                                if (DesktopUIContext.UIDoc.ActiveView.GetTypeId() != itemToRemove.Id)
                                 {
                                     BackGroundLayer.CurrentDoc.Delete(itemToRemove.Id);
                                     allViewTypesInProject.Remove(itemToRemove);

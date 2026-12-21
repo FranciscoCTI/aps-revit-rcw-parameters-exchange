@@ -32,6 +32,10 @@
     <None Update="GHD_APS-RevitTemplateAutomation.addin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="Libraries\libxl.dll">
+      <Link>libxl.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
   <ItemGroup>

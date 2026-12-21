@@ -6,7 +6,7 @@
     "keywords": [
         "autodesk",
         "aps",
-        "design automation"        
+        "design automation"
     ],
     "env": {
         "APS_CLIENT_ID": {
@@ -30,7 +30,6 @@
         "DESIGN_AUTOMATION_ACTIVITY_NAME": {
             "description": "Revit Design Automation Activity Name",
             "value": "ExportImportExcelActivity"
-
         }
     },
     "website": "https://developer.autodesk.com/",

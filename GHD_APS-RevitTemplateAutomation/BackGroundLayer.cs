@@ -1,5 +1,5 @@
-﻿using Autodesk.Revit.DB;
-using Autodesk.Revit.UI;
+using Autodesk.Revit.DB;
+// Removed Autodesk.Revit.UI for Design Automation compatibility
 using GHD_RevitTemplateAutomation.EventHandlers;
 using GHD_RevitTemplateAutomation.Helpers;
 using GHD_RevitTemplateAutomation.Models;
@@ -18,7 +18,7 @@ namespace GHD_RevitTemplateAutomation
         //public static RevitHandler EH_HandleStuff { get; set; }
         public static Document CurrentDoc { get; set; }
 
-        public static UIDocument UIDoc { get; set; }
+        // UIDoc moved to DesktopUIContext.UIDoc to keep BackGroundLayer headless-safe for APS Design Automation
         public static View CurrentView { get; set; }
 
         public static PowerBIData CurrentPBIData { get; set; }
@@ -48,7 +48,7 @@ namespace GHD_RevitTemplateAutomation
 
         public static bool ToggleDetectiveMode { get; set; } = false;
 
-        public static FileLogger Logger { get; set; }
+        public static FileLogger? Logger { get; set; }
 
         public static List<string> AnnotationCategories = new List<string>()
         {

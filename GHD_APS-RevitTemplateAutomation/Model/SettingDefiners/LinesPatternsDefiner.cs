@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.DB;
+using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using GHD_RevitTemplateAutomation.Models;
 using GHD_RevitTemplateAutomation.RevitShared.Helpers;
@@ -41,7 +41,7 @@ namespace GHD_RevitTemplateAutomation.EventHandlers
 
             MapPatternsToTheClosest(patternsToMap, validPatterns);
 
-            List<LinePatternElement> notUsedPatterns = getPatternsNotUsed(BackGroundLayer.UIDoc, BackGroundLayer.CurrentDoc);
+            List<LinePatternElement> notUsedPatterns = getPatternsNotUsed(DesktopUIContext.UIDoc, BackGroundLayer.CurrentDoc);
 
             notUsedPatterns = notUsedPatterns.Where(x => !validPatterns.Any(y => y.GetName() == x.Name)).ToList();
 

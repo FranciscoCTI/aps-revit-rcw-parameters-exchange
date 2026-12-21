@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.DB;
+using Autodesk.Revit.DB;
 using EnumsNET;
 using GHD_RevitTemplateAutomation.RevitShared.Helpers;
 using GHD_RevitTemplateAutomation.RevitShared.Interfaces;
@@ -174,7 +174,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models
 
             UnitSystem = BackGroundLayer.CurrentDoc.DisplayUnitSystem == DisplayUnit.METRIC ? UnitSystem.MET : UnitSystem.IMP;
             ObjectStyleType = DetectiveHelpers.GetObjectStyleType(objStyle);
-            RevitYear = DetectiveHelpers.GetRevitVersion(BackGroundLayer.UIDoc.Application.Application.VersionNumber);
+            RevitYear = DetectiveHelpers.GetRevitVersion(BackGroundLayer.CurrentDoc.Application.VersionNumber);
 
             var lineWeightProjection = objStyle.GetLineWeight(GraphicsStyleType.Projection);
 
