@@ -196,7 +196,7 @@ function exportExcel( inputJson, outputExlUrl, signedS3Info, access_token_3Legge
                 activityId: designAutomation.nickname + '.'+designAutomation.activity_name + '+'+ designAutomation.appbundle_activity_alias,
                 arguments: {
                     inputJson: { 
-                        url: "data:application/json,"+ JSON.stringify(inputJson)
+                        url: inputJson._paramsFileUrl || ("data:application/json," + JSON.stringify(inputJson))
                      },
 
                      outputXls: {
@@ -234,6 +234,9 @@ function exportExcel( inputJson, outputExlUrl, signedS3Info, access_token_3Legge
                 workitemList.push({
                     workitemId: resp.id,
                     signedS3Info: signedS3Info,
+                    access_token_3Legged: access_token_3Legged,
+                    itemUrl: inputJson?.itemUrl || null,
+                    projectName: inputJson?.projectName || null,
                     access_token_2Legged: access_token_2Legged
                 })
 

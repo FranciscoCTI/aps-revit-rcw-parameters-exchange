@@ -59,6 +59,9 @@ $(document).ready(function () {
 
 var sourceNode = null;
 var workingItem = null;
+var pollTimer = null;
+var lastPolledStatus = null;
+var activeLogKey = null;
 var inputExcel = null;
 var exporting = true;
 var _fileInputForm = null;
@@ -68,6 +71,12 @@ const SOCKET_TOPIC_WORKITEM = 'Workitem-Notification';
 // const BUCKET_KEY = 'revitiosamplebyzhong';
 
 socketio = io();
+socketio.on('Workitem-Log', (data) => {
+  if (!data || !data.line) return;
+  if (!activeLogKey || !data.logKey || data.logKey === activeLogKey) {
+    appendDaLog('[LIVE] ' + data.line);
+  }
+});
 socketio.on(SOCKET_TOPIC_WORKITEM, (data) => {
     if (workingItem === null || data.WorkitemId !== workingItem)
         return;
@@ -82,6 +91,8 @@ socketio.on(SOCKET_TOPIC_WORKITEM, (data) => {
     // enable the create button and refresh the hubs when completed/failed/cancelled
     if (status === 'completed' || status === 'failed' || status === 'cancelled') {
         console.log('Workitem finished:', data);
+        stopWorkitemPolling();
+        activeLogKey = null;
         workingItem = null;
     }
     if (status === 'completed' && sourceNode != null) {
@@ -150,9 +161,17 @@ async function startWorkitem() {
             $('#daLogPanel').text('');
             appendDaLog('Starting WorkItem for: ' + fileName);
             updateStatus('started');
-            res = await exportExcel(inputJson);
+            const projectNode = (sourceNode.parents || []).map(id => instanceTree.get_node(id)).find(n => n && (n.type === 'bim360projects' || n.type === 'a360projects' || n.type === 'projects'));
+            const projectName = projectNode ? projectNode.text : fileName.replace(/\.rvt$/i, '');
+            res = await exportExcel({ ...inputJson, itemUrl: sourceNode.parent, projectName });
+            activeLogKey = res.logKey || null;
             console.log('The parameters are exported');
             appendDaLog('WorkItem submitted: ' + res.workItemId + ' (' + res.workItemStatus + ')');
+            if (res.contentFiles && res.contentFiles.length > 0) {
+                appendDaLog('Content folder files found: ' + res.contentFiles.join(', '));
+            } else {
+                appendDaLog('No matching MET/IMP Excel files found in Content folder.');
+            }
         }
         else {
             if (_fileInputForm == null || _fileInputForm.files.length === 0) {
@@ -171,6 +190,7 @@ async function startWorkitem() {
         console.log(res);
         workingItem = res.workItemId;
         updateStatus(res.workItemStatus);
+        startWorkitemPolling(workingItem);
     } catch (err) {
         console.log('Failed to handle the parameters', err?.status, err?.responseText || err);
         appendDaLog('ERROR: ' + (err?.responseText || err?.statusText || JSON.stringify(err)));
@@ -307,6 +327,58 @@ function getWorkitemStatus(workitemId) {
 }
 
 
+function stopWorkitemPolling() {
+    if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+    }
+    lastPolledStatus = null;
+}
+
+function startWorkitemPolling(workitemId) {
+    stopWorkitemPolling();
+    const pollStartTime = Date.now();
+    let lastHeartbeatAt = pollStartTime;
+    pollTimer = setInterval(async function () {
+        if (!workingItem || workingItem !== workitemId) {
+            stopWorkitemPolling();
+        activeLogKey = null;
+            return;
+        }
+        try {
+            const res = await $.getJSON('/api/aps/da4revit/v1/revit/' + encodeURIComponent(workitemId));
+            const st = (res.status || '').toLowerCase();
+            if (st && st !== lastPolledStatus) {
+                lastPolledStatus = st;
+                lastHeartbeatAt = Date.now();
+                appendDaLog('Polled APS status: ' + res.status);
+            } else if ((st === 'pending' || st === 'inprogress') && Date.now() - lastHeartbeatAt >= 30000) {
+                lastHeartbeatAt = Date.now();
+                const secs = Math.floor((lastHeartbeatAt - pollStartTime) / 1000);
+                const mins = Math.floor(secs / 60);
+                const rem = secs % 60;
+                appendDaLog(`Still running (${res.status})... ${mins}m ${rem}s elapsed`);
+            }
+            if (st && st !== 'pending' && st !== 'inprogress') {
+                // Terminal status reached; give webhook a moment, otherwise surface report directly
+                stopWorkitemPolling();
+        activeLogKey = null;
+                setTimeout(function () {
+                    if (workingItem === workitemId) {
+                        if (res.reportLog) {
+                            appendDaLog('--- Design Automation Report (via polling) ---\n' + res.reportLog);
+                        }
+                        workingItem = null;
+                        updateStatus(st === 'success' ? 'completed' : (st === 'cancelled' ? 'cancelled' : 'failed'));
+                    }
+                }, 4000);
+            }
+        } catch (err) {
+            console.log('Polling error:', err);
+        }
+    }, 10000);
+}
+
 function appendDaLog(message) {
     const panel = $('#daLogPanel');
     if (!panel.length) return;
@@ -342,10 +414,7 @@ function updateStatus(status, extraInfo = '') {
             break;
         case "completed":
             setProgress(100, 'parametersUpdateProgressBar');
-            statusText.innerHTML =
-                exporting ?
-                    "<h4>Step 3/3: Done, Ready to <a href='" + extraInfo + "'>DOWNLOAD</a></h4>"
-                    : "<h4>Step 4/4: Done, Check in Autodesk Docs</h4>";
+            statusText.innerHTML = "<h4>Step 3/3: Done, Check in Autodesk Docs</h4>";
             // Enable Create and Cancel button
             upgradeBtnElm.disabled = false;
             cancelBtnElm.disabled = true;

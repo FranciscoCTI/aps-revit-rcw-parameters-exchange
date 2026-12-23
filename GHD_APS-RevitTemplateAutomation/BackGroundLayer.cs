@@ -48,7 +48,7 @@ namespace GHD_RevitTemplateAutomation
 
         public static bool ToggleDetectiveMode { get; set; } = false;
 
-        public static FileLogger? Logger { get; set; }
+        public static FileLogger Logger { get; set; }
 
         public static List<string> AnnotationCategories = new List<string>()
         {

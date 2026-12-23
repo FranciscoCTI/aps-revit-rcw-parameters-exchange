@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using AECDiscipline = GHD_RevitTemplateAutomation.Helpers.Enums.AECDiscipline;
+using BL = GHD_RevitTemplateAutomation.BackGroundLayer;
 
 namespace GHD_RevitTemplateAutomation.RevitShared.Models.Detective
 {
@@ -13,6 +14,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.Detective
             switch (parentNode.Name)
             {
                 case "Root":
+                    BL.Logger?.Debug("Step-6: Setting up the hierarchy node structure for Root node");
                     HierarchyNode importedGroup = new HierarchyNode("Group_Imported");
                     SetNodeStructure(importedGroup);
                     parentNode.AddNode(importedGroup);
@@ -75,8 +77,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.Detective
                     HierarchyNode templateUtilizationNode = new HierarchyNode("ViewTemplateUtilization");
                     parentNode.AddNode(templateUtilizationNode);
 
-                    HierarchyNode ElementCountNode = new HierarchyNode
-                    ("ElementCount");
+                    HierarchyNode ElementCountNode = new HierarchyNode("ElementCount");
                     ElementCountNode.HasGrade = false;
                     parentNode.AddNode(ElementCountNode);
 
@@ -123,11 +124,14 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.Detective
                     parentNode.AddNode(genericModelsNode);
 
                     //Specific disciplines nodes
-                    SetArchitecturalNodes(parentNode);
-                    SetStructuralNodes(parentNode);
+                    //BL.Logger?.Debug("Step-6: Setting up the hierarchy node structure for disciplines nodes");
+                    //SetArchitecturalNodes(parentNode);
+                    //SetStructuralNodes(parentNode);
 
                     break;
+
                 case "Group_Imported":
+                    BL.Logger?.Debug("Step-6: Setting up the hierarchy node structure for Group imported");
                     HierarchyNode revitLinksNode = new HierarchyNode("RevitLinks");
                     SetNodeStructure(revitLinksNode);
                     parentNode.AddNode(revitLinksNode);
@@ -142,6 +146,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.Detective
                     break;
 
                 case "Group_Sheets":
+                    BL.Logger?.Debug("Step-6: Setting up the hierarchy node structure for Group sheets");
                     HierarchyNode workViewsOnSheets = new HierarchyNode("WorkViewsOnSheets");
                     SetNodeStructure(workViewsOnSheets);
                     parentNode.AddNode(workViewsOnSheets);
@@ -152,6 +157,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.Detective
                     break;
 
                 case "Group_Location":
+                    BL.Logger?.Debug("Step-6: Setting up the hierarchy node structure for Group location");
                     HierarchyNode projectBasePointNode = new HierarchyNode("ProjectBasePoint");
                     SetNodeStructure(projectBasePointNode);
                     parentNode.AddNode(projectBasePointNode);

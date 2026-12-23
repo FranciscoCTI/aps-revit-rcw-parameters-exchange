@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.DB;
+using Autodesk.Revit.DB;
 using GHD_RevitTemplateAutomation.EventHandlers;
 using GHD_RevitTemplateAutomation.Helpers;
 using GHD_RevitTemplateAutomation.Models;
@@ -68,102 +68,135 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Helpers
             switch (hierarchyNode.Name)
             {
                 case "RevitLinks":
+                    BL.Logger?.Debug("Solving node Revit Links");
                     ResolveRevitLinks(hierarchyNode);
                     break;
                 case "DWGLinks":
+                    BL.Logger?.Debug("Solving node DWG Links");
                     ResolveDWG(hierarchyNode);
                     break;
                 case "PointClouds":
+                    BL.Logger?.Debug("Solving node Point Clouds");
                     ResolvePointClouds(hierarchyNode);
                     break;
                 case "NameAndNumber":
+                    BL.Logger?.Debug("Solving node Name And Number");
                     ResolveNameAndNumber(hierarchyNode);
                     break;
                 case "ProjectBasePoint":
+                    BL.Logger?.Debug("Solving node Project Base Point");
                     ResolveLocation(hierarchyNode, "PBP");
                     break;
                 case "SurveyPoint":
+                    BL.Logger?.Debug("Solving node Survey Point");
                     ResolveLocation(hierarchyNode, "SurveyPoint");
                     break;
                 case "Warnings":
+                    BL.Logger?.Debug("Solving node Warnings");
                     ResolveWarnings(hierarchyNode);
                     break;
                 case "WorkViewsOnSheets":
+                    BL.Logger?.Debug("Solving node Work Views On Sheets");
                     ResolveWorkViewsOnSheets(hierarchyNode);
                     break;
                 case "SheetViewsNotOnSheets":
+                    BL.Logger?.Debug("Solving node Sheet Views Not On Sheets");
                     ResolveSheetViewsNotOnSheets(hierarchyNode);
                     break;
                 case "InPlaceFamilies":
+                    BL.Logger?.Debug("Solving node In Place Families");
                     ResolveInPlaceFamilies(hierarchyNode);
                     break;
                 case "Levels":
+                    BL.Logger?.Debug("Solving node Levels");
                     ResolveLevels(hierarchyNode);
                     break;
                 case "Grids":
+                    BL.Logger?.Debug("Solving node Grids");
                     ResolveGrids(hierarchyNode);
                     break;
                 case "CopyMonitor":
+                    BL.Logger?.Debug("Solving node Copy Monitor");
                     ResolveCopyMonitor(hierarchyNode);
                     break;
                 case "Worksets":
+                    BL.Logger?.Debug("Solving node Worksets");
                     ResolveWorksets(hierarchyNode);
                     break;
                 case "BrowserOrganization":
+                    BL.Logger?.Debug("Solving node Browser Organization");
                     ResolveBrowserOrganization(hierarchyNode);
                     break;
                 case "FileSize":
+                    BL.Logger?.Debug("Solving node File Size");
                     ResolveFileSize(hierarchyNode);
                     break;
                 case "FamiliesOver5Mb":
-                    ResolveFamilies(hierarchyNode);
+                    BL.Logger?.Debug("Solving node Families Over5 Mb");
+                    //ResolveFamilies(hierarchyNode);
                     break;
                 case "ObjectStyles":
+                    BL.Logger?.Debug("Solving node Object Styles");
                     ResolveObjectStyles(hierarchyNode);
                     break;
                 case "ViewTemplateUtilization":
+                    BL.Logger?.Debug("Solving node View Template Utilization");
                     ResolveViewTemplateUtilization(hierarchyNode);
                     break;
                 case "ElementCount":
+                    BL.Logger?.Debug("Solving node Element Count");
                     ResolveElementCount(hierarchyNode);
                     break;
                 case "TextStyles":
+                    BL.Logger?.Debug("Solving node Text Styles");
                     ResolveArch_TextStyles(hierarchyNode);
                     break;
                 case "DimensionStyles":
+                    BL.Logger?.Debug("Solving node Dimension Styles");
                     ResolveArch_DimensionStyles(hierarchyNode);
                     break;
                 case "Content":
-                    ResolveArch_Content(hierarchyNode);
+                    BL.Logger?.Debug("Solving node Content");
+                    //ResolveArch_Content(hierarchyNode);
                     break;
                 case "LinePatterns":
+                    BL.Logger?.Debug("Solving node Line Patterns");
                     ResolveArch_LinePatterns(hierarchyNode);
                     break;
                 case "LineStyles":
+                    BL.Logger?.Debug("Solving node Line Styles");
                     ResolveArch_LineStyles(hierarchyNode);
                     break;
                 case "FilledRegions":
+                    BL.Logger?.Debug("Solving node Filled Regions");
                     ResolveArch_FilledRegions(hierarchyNode);
                     break;
                 case "FilledPatterns":
+                    BL.Logger?.Debug("Solving node Filled Patterns");
                     ResolveArch_FilledPatterns(hierarchyNode);
                     break;
                 case "RasterImages":
+                    BL.Logger?.Debug("Solving node Raster Images");
                     ResolveArch_RasterImages(hierarchyNode);
                     break;
                 case "Skp":
+                    BL.Logger?.Debug("Solving node Skp");
                     ResolveSkp(hierarchyNode);
                     break;
                 case "Groups":
+                    BL.Logger?.Debug("Solving node Groups");
                     ResolveGroups(hierarchyNode);
                     break;
                 case "MirroredInstances":
+                    BL.Logger?.Debug("Solving node Mirrored Instances");
                     ResolveMirroredInstances(hierarchyNode);
                     break;
                 case "GenericModels":
+                    BL.Logger?.Debug("Solving node Generic Models");
                     ResolveGenericModels(hierarchyNode);
                     break;
                 case "Arch_ElementsPerWS":
+                    BL.Logger?.Debug("Solving node Arch_Elements Per WS");
                     ResolveArch_ElementsPerWS(hierarchyNode);
                     break;
                 default:
@@ -1441,6 +1474,11 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Helpers
 
             BL.CurrentPBIData.LinkedCADFiles = GetLinkedCadFiles();
 
+            foreach (var link in BL.CurrentPBIData.LinkedCADFiles)
+            {
+                BL.Logger.Debug("Revit link: " + link.Name);
+            }
+
             checkResults.DWGPass = BL.CheckAnalizer.DwgCheckResult(BL.CurrentPBIData.LinkedCADFiles);
 
             hierarchyNode.SetGrade(checkResults.DWGPass ? 100 : 0);
@@ -1867,7 +1905,7 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Helpers
             LevelsSettingsDefiner levelsSettingDefiner = new LevelsSettingsDefiner();
             var Reader = levelsSettingDefiner.LevelInstancesReader;
 
-            data.CurrentLevelInstances = DetectiveHelpers.GetCurrentLevelInstancesAsRowData();
+            data.CurrentLevelInstances = GetCurrentLevelInstancesAsRowData();
 
             var compliantLevelTypes = Reader.GetRowDataList().Select(x => x as LevelInstanceRowData).ToList();
 

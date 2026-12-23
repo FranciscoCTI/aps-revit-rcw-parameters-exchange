@@ -222,6 +222,10 @@ namespace GHD_RevitTemplateAutomation.RevitShared.Models.Detective
             NonCompliantObjectStyles = new List<ObjectStyleRowData>();
             CompliantContent = new List<Family>();
             CompliantSystemTypes = new List<ElementType>();
+
+            var nameData = DetectiveHelpers.GetProjectNameAndNumber();
+            LocalProjectName = nameData.Item1;
+            LocalProjectNumber = nameData.Item2;
         }
 
         internal void ExportToExcel(HierarchyNode rootNode)

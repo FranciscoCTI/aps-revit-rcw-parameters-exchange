@@ -74,11 +74,13 @@ public class MainViewModel : BaseViewModel
 
         try
         {
+            /*
             Message = $"Running export on: {doc.Title}";
             AppendLog($"Starting export for document: {doc.Title}");
-            APSHelpers.ExportToExcel(_uiApp.Application, doc, includeFireRating: true, includeComments: false, log: AppendLog);
+            APSHelpers.CreateExcel(_uiApp.Application, doc, includeFireRating: true, includeComments: false, log: AppendLog);
             Message = $"Exported: {doc.Title}";
             AppendLog("Completed successfully.");
+            */
         }
         catch (Exception ex)
         {
