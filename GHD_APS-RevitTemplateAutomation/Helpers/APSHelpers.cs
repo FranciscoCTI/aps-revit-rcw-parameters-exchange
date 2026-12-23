@@ -2,7 +2,9 @@ using Autodesk.Forge.DesignAutomation;
 using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
+using EnumsNET;
 using GHD_RevitTemplateAutomation;
+using GHD_RevitTemplateAutomation.RevitShared.Helpers;
 using GHD_RevitTemplateAutomation.RevitShared.Models.Detective;
 using libxl;
 using Newtonsoft.Json;
@@ -31,9 +33,10 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             BL.Logger?.Debug("Step-11: Initialize export process");
 
             BL.CurrentDoc = doc;
-            BackGroundLayer.GetUnitSystem();
+            BL.GetUnitSystem();
 
-            BackGroundLayer.DisciplinesToUse = new List<Enums.GHDDiscipline>();
+            BL.DisciplinesToUse = new List<Enums.GHDDiscipline>();
+            BL.DisciplinesToUse.Add(Enums.GHDDiscipline.AR);
 
             BL.Logger?.Debug("Step-12: Create Excel workbook.");
             Book book = new XmlBook(); // use XmlBook() for xlsx
@@ -77,147 +80,81 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             BL.Logger?.Debug("Step-18: Resolving the nodes");
             rootNode.Resolve();
 
-            //BL.CurrentPBIData.GetPagePointStore(BL.DisciplinesToUse.First());
+            BL.CurrentPBIData.GetPagePointStore(BL.DisciplinesToUse.First());
 
-            SetProjectInfoToExcel(book, rootNode, BL.CurrentPBIData);
+            SetProjectInfoToExcel(book, rootNode, BL.DisciplinesToUse.First().ToString());
 
             #endregion
-            /*
-            if (includeFireRating)
-            {
-                Sheet sheet = book.addSheet("Door Type FireRating");
-                sheet.writeStr(1, 1, "Element ID");
-                sheet.writeStr(1, 2, "Unique ID");
-                sheet.writeStr(1, 3, "Family Name");
-                sheet.writeStr(1, 4, "Family Type");
-                sheet.writeStr(1, 5, "Fire Rating");
-
-                List<Element> elems = GetTargetElements(doc, BuiltInCategory.OST_Doors, false);
-                Log($"Found {elems.Count} door types.");
-                // Loop through all elements and export each to an Excel row
-
-                int row = 2;
-                foreach (Element e in elems)
-                {
-                    sheet.writeNum(row, 1, e.Id.Value);
-                    sheet.writeStr(row, 2, e.UniqueId);
-
-                    FamilySymbol symbol = e as FamilySymbol;
-                    if (null != symbol)
-                    {
-                        sheet.writeStr(row, 3, symbol.FamilyName);
-                        sheet.writeStr(row, 4, symbol.Name);
-
-                        // FireRating:
-                        Parameter fireRatingParam = symbol.get_Parameter(BuiltInParameter.DOOR_FIRE_RATING);
-                        if (fireRatingParam != null)
-                        {
-                            sheet.writeStr(row, 5, fireRatingParam.AsString());
-                            Log("write row " + row.ToString() + ":" + e.Id.Value.ToString() + "," + e.UniqueId + "," + symbol.FamilyName + "," + symbol.Name + "," + fireRatingParam.AsString());
-                        }
-                    }
-                    ++row;
-                }
-            }
-
-            if (includeComments)
-            {
-                Sheet sheet = book.addSheet("Door Instance Comments");
-                sheet.writeStr(1, 1, "Element ID");
-                sheet.writeStr(1, 2, "Unique ID");
-                sheet.writeStr(1, 3, "Instance Name");
-                sheet.writeStr(1, 4, "Comments");
-
-                Log("write comments");
-
-                List<Element> elems = GetTargetElements(doc, BuiltInCategory.OST_Doors, true);
-                // Loop through all elements and export each to an Excel row
-                int row = 2;
-                foreach (Element e in elems)
-                {
-                    sheet.writeNum(row, 1, e.Id.Value);
-                    sheet.writeStr(row, 2, e.UniqueId);
-                    sheet.writeStr(row, 3, e.Name);
-
-                    // Comments:
-                    Parameter commentsParam = e.get_Parameter(
-                      BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS);
-                    if (null != commentsParam)
-                    {
-                        sheet.writeStr(row, 4, commentsParam.AsString());
-                        Log("write row " + row.ToString() + ":" + e.Id.Value.ToString() + "," + e.UniqueId + "," + e.Name + "," + commentsParam.AsString());
-                    }
-                    ++row;
-                }
-            }
-            */
-
+            
             BL.Logger?.Debug("Step-21: Saving Excel to: " + exportingFileName);
             book.save(exportingFileName);
             if (!string.Equals(exportingFileName, "result.xls", StringComparison.OrdinalIgnoreCase))
             {
-                System.IO.File.Copy(exportingFileName, "result.xls", overwrite: true);
+                File.Copy(exportingFileName, "result.xls", overwrite: true);
             }
             BL.Logger?.Debug("Step-22: Excel file saved.");
             return true;
         }
 
-        private static void SetProjectInfoToExcel(Book book, HierarchyNode rootNode, PowerBIData data)
+        private static void SetProjectInfoToExcel(Book book, HierarchyNode rootNode, string discipline)
         {
+            PowerBIData data = BL.CurrentPBIData;
+            CheckResults cr = BL.CurrentCheckResults;
+
             BL.Logger.Debug("Step 19: Writing results to excel file");
 
             int row = 3;
 
-            string sheetName = "AR";
+            string sheetName = discipline;
 
-            Sheet sheet = book.addSheet(sheetName);
+            Sheet ws = book.addSheet(sheetName);
             
             #region Project identification
-            SetCell(sheet, row, 0, "Check ID");
-            SetCell(sheet, row, 1, "Check Name");
-            SetCell(sheet, row, 2, "Value");
-            SetCell(sheet, row, 3, "Column4");
-            SetCell(sheet, row, 4, "Column5");
-            SetCell(sheet, row, 5, "Column6");
-            SetCell(sheet, row, 6, "Column7");
-            SetCell(sheet, row, 7, "Column8");
-            SetCell(sheet, row, 8, "Column9");
-            SetCell(sheet, row, 9, "Column10");
-            SetCell(sheet, row, 10, "Column11");
-            SetCell(sheet, row, 11, "Column12");
-            SetCell(sheet, row, 12, "Column13");
+            SetCell(ws, row, 0, "Check ID");
+            SetCell(ws, row, 1, "Check Name");
+            SetCell(ws, row, 2, "Value");
+            SetCell(ws, row, 3, "Column4");
+            SetCell(ws, row, 4, "Column5");
+            SetCell(ws, row, 5, "Column6");
+            SetCell(ws, row, 6, "Column7");
+            SetCell(ws, row, 7, "Column8");
+            SetCell(ws, row, 8, "Column9");
+            SetCell(ws, row, 9, "Column10");
+            SetCell(ws, row, 10, "Column11");
+            SetCell(ws, row, 11, "Column12");
+            SetCell(ws, row, 12, "Column13");
             row++;
 
-            SetCell(sheet, row, 1, nameof(data.FileName));
-            SetCell(sheet, row, 2, data.FileName);
-            SetCell(sheet, row, 3, data.FileName.Length.ToString());
+            SetCell(ws, row, 1, nameof(data.FileName));
+            SetCell(ws, row, 2, data.FileName);
+            SetCell(ws, row, 3, data.FileName.Length.ToString());
             row++;
 
-            SetCell(sheet, row, 1, nameof(data.ACCProjectName));
-            SetCell(sheet, row, 2, data.ACCProjectName);
-            SetCell(sheet, row, 3, data.ACCProjectName.Length.ToString());
+            SetCell(ws, row, 1, nameof(data.ACCProjectName));
+            SetCell(ws, row, 2, data.ACCProjectName);
+            SetCell(ws, row, 3, data.ACCProjectName.Length.ToString());
             row++;
 
-            SetCell(sheet, row, 1, nameof(data.LocalProjectName));
-            SetCell(sheet, row, 2, data.LocalProjectName);
+            SetCell(ws, row, 1, nameof(data.LocalProjectName));
+            SetCell(ws, row, 2, data.LocalProjectName);
             row++;
 
-            SetCell(sheet, row, 1, nameof(data.ACCProjectNumber));
-            SetCell(sheet, row, 2, data.ACCProjectNumber);
+            SetCell(ws, row, 1, nameof(data.ACCProjectNumber));
+            SetCell(ws, row, 2, data.ACCProjectNumber);
             row++;
 
-            SetCell(sheet, row, 1, nameof(data.LocalProjectNumber));
-            SetCell(sheet, row, 2, data.LocalProjectNumber);
+            SetCell(ws, row, 1, nameof(data.LocalProjectNumber));
+            SetCell(ws, row, 2, data.LocalProjectNumber);
             row++;
 
             var revitYear = BackGroundLayer.RevitVersion;
-            SetCell(sheet, row, 1, "Software");
-            SetCell(sheet, row, 2, "Revit " + revitYear);
+            SetCell(ws, row, 1, "Software");
+            SetCell(ws, row, 2, "Revit " + revitYear);
             row++;
 
             var assembly = Assembly.GetExecutingAssembly();
             var assVersion = assembly.GetName().Version;
-            SetCell(sheet, row, 1, "Version");
+            SetCell(ws, row, 1, "Version");
 
             var assVersionLastNum = assVersion.ToString().Split('.').LastOrDefault();
 
@@ -228,21 +165,866 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
 
             string concatVPlusDate = "v_" + buildDate + "_r" + assVersionLastNum;
 
-            SetCell(sheet, row, 2, concatVPlusDate);
+            SetCell(ws, row, 2, concatVPlusDate);
             row++;
-            SetCell(sheet, row, 1, "ExtractionDate");
+            SetCell(ws, row, 1, "ExtractionDate");
             string dateCan = DateTime.Now.ToString(
                     "yyyy/MM/dd h:mm:ss tt",
                     CultureInfo.GetCultureInfo("en-CA")
                 );
-            SetCell(sheet, row, 2, dateCan);
+            SetCell(ws, row, 2, dateCan);
             row++;
 
-            SetCell(sheet, row, 1, "UnitSystem");
-            SetCell(sheet, row, 2, BL.UnitSystemOfThisFile.ToString());
+            SetCell(ws, row, 1, "UnitSystem");
+            SetCell(ws, row, 2, BL.UnitSystemOfThisFile.ToString());
             row++;
 
             #endregion Project identification    
+
+            #region Linked elements
+            foreach (var item in data.LinkedModels)
+            {
+                SetCell(ws, row, 1, "Linked Revit Model");
+                SetCell(ws, row, 2, item.Name);
+                SetCell(ws, row, 3, item.Path);
+                row++;
+
+            }
+
+            foreach (var item in data.LinkedCADFiles)
+            {
+                SetCell(ws, row, 1, "Linked CAD file");
+                SetCell(ws, row, 2, item.Name);
+                SetCell(ws, row, 3, item.Path);
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Imported Images");
+            foreach (var im in data.Images)
+            {
+                SetCell(ws, row, 1, "ImportedImage");
+                SetCell(ws, row, 2, im.Name);
+                SetCell(ws, row, 3, Math.Round(im.Weight, 2).ToString());
+                SetCell(ws, row, 4, Math.Round(im.Height, 2).ToString());
+
+                if (im.Location != null)
+                {
+                    SetCell(ws, row, 5, "X: " + Math.Round(im.Location.X, 2));
+                    SetCell(ws, row, 6, "Y: " + Math.Round(im.Location.Y, 2));
+                }
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Skp elements");
+            foreach (var skp in data.SkpElements.OrderBy(x => x.IsLink))
+            {
+                SetCell(ws, row, 1, "Skp element");
+                SetCell(ws, row, 2, skp.Name);
+                SetCell(ws, row, 3, skp.IsLink.ToString());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Point Clouds:");
+            row++;
+
+            foreach ((PointCloudInstance inst, PointCloudType type, string path) item in data.PointClouds)
+            {
+                SetCell(ws, row, 1, "PointCloud");
+
+                string mess = item.inst.Name + ": ID = " + item.inst.Id.ToString();
+                SetCell(ws, row, 2, mess);
+                row++;
+            }
+            row++;
+            #endregion Linked elements
+
+            #region Location Data
+            SetCell(ws, row, 0, "PBP Location Data");
+            row++;
+
+            SetCell(ws, row, 1, "PBP" + nameof(data.PBPLocationData.EastWest));
+            SetCell(ws, row, 2, data.PBPLocationData.EastWest.ToString());
+            row++;
+
+            SetCell(ws, row, 1, "PBP" + nameof(data.PBPLocationData.NorthSouth));
+            SetCell(ws, row, 2, data.PBPLocationData.NorthSouth.ToString());
+            row++;
+
+            SetCell(ws, row, 1, "PBP" + nameof(data.PBPLocationData.Elevation));
+            SetCell(ws, row, 2, data.PBPLocationData.Elevation.ToString());
+            row++;
+
+            SetCell(ws, row, 1, "PBP" + nameof(data.PBPLocationData.AngleToTN));
+            SetCell(ws, row, 2, data.PBPLocationData.AngleToTN.ToString());
+            row++;
+
+            SetCell(ws, row, 0, "Survey Point Location Data");
+            row++;
+
+            SetCell(ws, row, 1, "Survey" + nameof(data.SurveyLocationData.EastWest));
+            SetCell(ws, row, 2, data.SurveyLocationData.EastWest.ToString());
+            row++;
+
+            SetCell(ws, row, 1, "Survey" + nameof(data.SurveyLocationData.NorthSouth));
+            SetCell(ws, row, 2, data.SurveyLocationData.NorthSouth.ToString());
+            row++;
+
+            SetCell(ws, row, 1, "Survey" + nameof(data.SurveyLocationData.Elevation));
+            SetCell(ws, row, 2, data.SurveyLocationData.Elevation.ToString());
+            row++;
+            #endregion location Data
+
+            /*
+            #region Warnings
+            SetCell(ws, row, 0, "Warnings");
+            row++;
+
+            foreach (var item in data.Warnings)
+            {
+                try
+                {
+                    SetCell(ws, row, 1, "Warning");
+
+                    string mess = item.GetDescriptionText();
+                    SetCell(ws, row, 2, mess);
+
+                    string severity = item.GetSeverity().ToString();
+                    SetCell(ws, row, 3, severity);
+
+                    string failingElements = GetFailingElementsAsString(item);
+
+                    List<string> failingCategories = GetFailingCategories(item);
+
+                    var mainCat = failingCategories.GroupBy(x => x).ToList().OrderBy(y => y.Count()).ToList().Last().Key;
+
+                    SetCell(ws, row, 4, failingElements);
+                    SetCell(ws, row, 5, mainCat);
+                    SetCell(ws, row, 6, sheetName);
+                    row++;
+                }
+                catch (System.Exception e)
+                {
+                    BL.Logger.Debug(e.Message);
+                    BL.Logger.Debug(item.GetDescriptionText());
+                }
+            }
+
+            row++;
+            #endregion Warnings
+
+            #region Double Counting
+            
+            SetCell(ws, row, 0, "Double Counting Elements");
+            row++;
+
+            foreach (var item in data.DoubleCounting)
+            {
+                SetCell(ws, row, 1, "DoubleCounting");
+                SetCell(ws, row, 2, item.Name);
+                SetCell(ws, row, 3, item.Category.Name);
+                row++;
+            }
+
+            row++;
+            
+            #endregion Double Counting
+
+            #region Views
+            //Sheet views not on sheets
+            SetCell(ws, row, 0, "ViewsNotOnSheets");
+            row++;
+
+            foreach (var item in data.SheetViewsNotOnSheets)
+            {
+                SetCell(ws, row, 1, "View Not On Sheet");
+
+                string mess = item.ViewType.GetName() + " - " + item.Name;
+                SetCell(ws, row, 2, mess);
+                SetCell(ws, row, 3, sheetName);
+                row++;
+            }
+
+            //Work views on sheets
+            SetCell(ws, row, 0, "Work Views On Sheets");
+            row++;
+
+            foreach (var item in data.WorkViewsOnSheets)
+            {
+                SetCell(ws, row, 1, "Work View On Sheet");
+
+                string mess = item.ViewType.GetName() + " - " + item.Name;
+                SetCell(ws, row, 2, mess);
+                SetCell(ws, row, 3, sheetName);
+                row++;
+            }
+
+            foreach (var item in data.ViewsWithoutTemplate)
+            {
+                SetCell(ws, row, 1, "View not using template");
+
+                string mess = item.Name;
+                SetCell(ws, row, 2, mess);
+                row++;
+            }
+            row++;
+            #endregion Views
+
+            #region Levels
+            SetCell(ws, row, 0, "Levels information:");
+            row++;
+
+            foreach (var item in data.CurrentLevelInstances)
+            {
+                SetCell(ws, row, 1, "Current Level");
+                SetCell(ws, row, 2, item.GetName());
+                row++;
+            }
+
+            foreach (var item in data.MissingLevelInstances)
+            {
+                SetCell(ws, row, 1, "Missing Level");
+                SetCell(ws, row, 2, item);
+                row++;
+            }
+
+            foreach (var item in data.NotCompliantLevelInstances)
+            {
+                SetCell(ws, row, 1, "Non Compliant Level");
+                SetCell(ws, row, 2, item.GetName());
+                SetCell(ws, row, 3, item.IsStructural.ToString());
+                SetCell(ws, row, 4, item.IsBuildingStory.ToString());
+                SetCell(ws, row, 5, item.InternalElevation.ToString());
+                SetCell(ws, row, 6, item.SurveyElevation.ToString());
+                SetCell(ws, row, 7, item.Description);
+                SetCell(ws, row, 8, item.WrongInput);
+                row++;
+            }
+            row++;
+            #endregion Levels
+
+            #region Grids
+            SetCell(ws, row, 0, "Grids information:");
+            row++;
+
+            foreach (var item in data.CurrentGridsInstances)
+            {
+                SetCell(ws, row, 1, "Current Grid");
+                SetCell(ws, row, 2, item.GetName());
+                row++;
+            }
+
+            foreach (var item in data.MissingGridInstances)
+            {
+                SetCell(ws, row, 1, "Missing Grid");
+                SetCell(ws, row, 2, item);
+                row++;
+            }
+
+            foreach (var item in data.NotCompliantGridInstances)
+            {
+                SetCell(ws, row, 1, "Not Compliant Grid");
+                SetCell(ws, row, 2, item.GetName());
+                SetCell(ws, row, 3, "(" + item.StartX + " , " + item.StartY + ")");
+                SetCell(ws, row, 4, "(" + item.EndX + " , " + item.EndY + ")");
+                SetCell(ws, row, 5, item.WrongInput);
+                row++;
+            }
+            row++;
+            #endregion Grids
+
+            #region Worksets
+            SetCell(ws, row, 0, "Worksets information:");
+            row++;
+
+            foreach (var item in data.ElementsPerWorkset)
+            {
+                SetCell(ws, row, 1, "Current Workset");
+
+                string mess = item.Key.Name;
+                SetCell(ws, row, 2, mess);
+                SetCell(ws, row, 3, item.Value.ToString());
+                row++;
+            }
+
+            foreach (var item in data.NonCompliantWorksets)
+            {
+                SetCell(ws, row, 1, "Non Compliant Workset");
+
+                string mess = item;
+                SetCell(ws, row, 2, mess);
+                row++;
+            }
+            foreach (var item in data.MissingWorksets)
+            {
+                SetCell(ws, row, 1, "Missing Workset");
+
+                string mess = item;
+                SetCell(ws, row, 2, mess);
+                row++;
+            }
+            row++;
+            #endregion Worksets
+
+            #region Monitoring elements
+            SetCell(ws, row, 0, "Monitored elements:");
+            row++;
+
+            foreach (var item in data.MonitoringElements)
+            {
+                SetCell(ws, row, 1, "Monitoring Element");
+
+                string mess = item.Element.Name + ": ID = " + item.Element.Id.ToString();
+                SetCell(ws, row, 2, mess);
+
+                string monitored = item.LinkInstance.Name;
+                string justName = monitored.Split(':').First();
+                SetCell(ws, row, 3, justName);
+
+                string category = item.Category.Name;
+                SetCell(ws, row, 4, category);
+
+                SetCell(ws, row, 5, sheetName);
+
+                row++;
+            }
+            row++;
+            #endregion Monitoring elements
+
+            #region Mirrored elements
+            SetCell(ws, row, 0, "Mirrored elements:");
+            row++;
+
+            foreach (var item in data.Mirrored)
+            {
+                SetCell(ws, row, 1, "Mirrored Element");
+                SetCell(ws, row, 2, item.Name);
+                SetCell(ws, row, 3, item.Category.Name);
+                row++;
+            }
+            row++;
+            #endregion Mirrored elements
+
+            #region Families
+            SetCell(ws, row, 0, "Itemized too big Families:");
+
+            foreach (var item in data.FamiliesTooComplex)
+            {
+                SetCell(ws, row, 1, "Too Big Family");
+
+                string mess = item.Element.Name;
+                SetCell(ws, row, 2, mess);
+
+                SetCell(ws, row, 3, item.Complexity.ToString());
+
+                SetCell(ws, row, 4, item.Element.FamilyCategory.Name);
+
+                SetCell(ws, row, 5, sheetName);
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Not Loaded Content");
+            foreach (var nl in data.NotLoadedContent)
+            {
+                SetCell(ws, row, 1, "NotLoadedContent");
+                SetCell(ws, row, 2, nl.NewFamilyName);
+                SetCell(ws, row, 3, StringHelpers.GetPrefix(nl.NewFamilyName));
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Not Compliant Content");
+            foreach (var nl in data.NotCompliantContent)
+            {
+                SetCell(ws, row, 1, "NotCompliantContent");
+                SetCell(ws, row, 2, nl.Name);
+                SetCell(ws, row, 3, nl.Category != null ? nl.Category.Name : nl.FamilyCategory.Name);
+                SetCell(ws, row, 4, Enums.ContentType.ExternalFamily.ToString());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Not Compliant System Types");
+            foreach (var nl in data.NotCompliantSystemTypes)
+            {
+                SetCell(ws, row, 1, "NotCompliantContent");
+                SetCell(ws, row, 2, nl.Name);
+                SetCell(ws, row, 3, nl.Category != null ? nl.Category.Name : "None");
+                SetCell(ws, row, 4, "SystemType");
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Non complaint Generic Models");
+            foreach (var gen in data.NonCompliantGenericModelElements)
+            {
+                SetCell(ws, row, 1, "GenericModel");
+                SetCell(ws, row, 2, gen.Name);
+                string inPlace = (gen as FamilyInstance).Symbol.Family.IsInPlace ? "In-PlaceComponent" : "LoadableComponent";
+                SetCell(ws, row, 3, inPlace);
+                row++;
+            }
+
+            SetCell(ws, row, 0, "In-Place Families");
+            row++;
+
+            foreach (var item in data.InPlaceFamilies)
+            {
+                SetCell(ws, row, 1, "InPlaceFamily");
+
+                string cat = item.FamilyCategory.Name;
+
+                string mess = item.Name;
+                SetCell(ws, row, 2, mess);
+                SetCell(ws, row, 3, cat);
+                SetCell(ws, row, 4, sheetName);
+                row++;
+            }
+
+            row++;
+            #endregion Families
+
+            #region TextTypes
+            SetCell(ws, row, 0, "CurrentTextTypes");
+            foreach (var nc in data.CurrentTextTypes)
+            {
+                SetCell(ws, row, 1, "CurrentTextType");
+                SetCell(ws, row, 2, nc.GetName());
+                SetCell(ws, row, 3, nc.WrongInput);
+                row++;
+            }
+
+            SetCell(ws, row, 0, "NotCompliantTextType");
+            foreach (var nc in data.NotCompliantTextTypes)
+            {
+                SetCell(ws, row, 1, "NotCompliantTextType");
+                SetCell(ws, row, 2, nc.GetName());
+                SetCell(ws, row, 3, nc.WrongInput);
+                SetCell(ws, row, 4, "TextStyle");
+                row++;
+            }
+
+            SetCell(ws, row, 0, "MissingTextType");
+            foreach (var mts in data.MissingTextTypes)
+            {
+                SetCell(ws, row, 1, "MissingTextType");
+                SetCell(ws, row, 2, mts.GetName());
+                row++;
+            }
+            row++;
+            #endregion TextTypes
+
+            #region DimensionTypes
+            SetCell(ws, row, 0, "CurrentDimensionTypes");
+            foreach (var cd in data.DimensionStyles)
+            {
+                SetCell(ws, row, 1, "CurrentDimensionType");
+                SetCell(ws, row, 2, cd.Name);
+                SetCell(ws, row, 3, cd.StyleType.ToString());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Not compliant dimension types");
+            foreach (var nc in data.NotCompliantDimensionStyles)
+            {
+                SetCell(ws, row, 1, "NotCompliantDimensionStyles");
+                SetCell(ws, row, 2, nc.GetName());
+                SetCell(ws, row, 3, nc.WrongInput);
+                SetCell(ws, row, 4, nc.DimensionType.ToString());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "MissingDimensionStyles");
+            foreach (var mts in data.MissingDimensionStyles)
+            {
+                SetCell(ws, row, 1, "MissingDimensionStyle");
+                SetCell(ws, row, 2, mts.GetName());
+                SetCell(ws, row, 3, mts.DimensionType.ToString());
+                row++;
+            }
+            row++;
+            #endregion DimensionTypes
+
+            #region Lines patterns and styles
+            SetCell(ws, row, 0, "Current Line patterns");
+            foreach (var nclp in data.CurrentLinePatterns)
+            {
+                SetCell(ws, row, 1, "CurrentLinePatterns");
+                SetCell(ws, row, 2, nclp.GetName());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Line patterns Not compliant");
+            foreach (var nclp in data.NotCompliantLinePatterns)
+            {
+                SetCell(ws, row, 1, "NotCompliantLinePatterns");
+                SetCell(ws, row, 2, nclp.GetName());
+                SetCell(ws, row, 3, nclp.WrongInput);
+                SetCell(ws, row, 4, "Line Patterns");
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Line patterns missing");
+            foreach (var mlp in data.MissingLinePatterns)
+            {
+                SetCell(ws, row, 1, "MissingLinePatterns");
+                SetCell(ws, row, 2, mlp.GetName());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Current Line styles");
+            foreach (var nclp in data.CurrentLineStyles)
+            {
+                SetCell(ws, row, 1, "CurrentLineStyles");
+                SetCell(ws, row, 2, nclp.GetName());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Not compliant Line styles");
+            foreach (var nclp in data.NotCompliantLineStyle)
+            {
+                SetCell(ws, row, 1, "NotCompliantLineStyles");
+                SetCell(ws, row, 2, nclp.GetName());
+                SetCell(ws, row, 3, nclp.WrongInput);
+                SetCell(ws, row, 4, "Line Style");
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Line styles missing");
+            foreach (var mlp in data.MissingLineStyles)
+            {
+                SetCell(ws, row, 1, "MissingLineStyles");
+                SetCell(ws, row, 2, mlp.GetName());
+                row++;
+            }
+            row++;
+            #endregion Lines patterns and styles
+
+            #region Fill Patterns and Regions
+            SetCell(ws, row, 0, "Current Fill Region Types");
+            foreach (var frt in data.CurrentFilledRegionTypes)
+            {
+                SetCell(ws, row, 1, "FillRegionType");
+                SetCell(ws, row, 2, frt.GetName());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Non compliant Fill Region Type");
+            foreach (var ncfrt in data.NonCompliantFilledRegionTypes)
+            {
+                SetCell(ws, row, 1, "NonCompliantFillRegionType");
+                SetCell(ws, row, 2, ncfrt.GetName());
+                SetCell(ws, row, 3, ncfrt.WrongInput);
+                SetCell(ws, row, 4, "Fill Region Type");
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Missing Fill Region Type");
+            foreach (var mfrt in data.MissingFilledRegionTypes)
+            {
+                SetCell(ws, row, 1, "MissingFillRegionType");
+                SetCell(ws, row, 2, mfrt.GetName());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Current Fill Pattern Types");
+            foreach (var fpt in data.CurrentFillPatternTypes)
+            {
+                SetCell(ws, row, 1, "FillPatternType");
+                SetCell(ws, row, 2, fpt.GetName());
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Non Compliant Fill Pattern Type");
+            foreach (var ncfpt in data.NonCompliantFillPatternTypes)
+            {
+                SetCell(ws, row, 1, "NonCompliantFillPatternType");
+                SetCell(ws, row, 2, ncfpt.GetName());
+                SetCell(ws, row, 3, ncfpt.WrongInput);
+                SetCell(ws, row, 4, "Fill Pattern Type");
+                row++;
+            }
+
+            SetCell(ws, row, 0, "Missing Fill Pattern Type");
+            foreach (var mfpt in data.MissingFillPatternTypes)
+            {
+                SetCell(ws, row, 1, "MissingFillPatternType");
+                SetCell(ws, row, 2, mfpt.GetName());
+                row++;
+            }
+            row++;
+            #endregion Fill Patterns and Regions
+
+            #region Groups
+            SetCell(ws, row, 0, "Groups");
+            foreach (var gr in data.Groups.OrderBy(x => x.GroupType))
+            {
+                SetCell(ws, row, 1, "Group");
+                SetCell(ws, row, 2, gr.GroupType);
+                SetCell(ws, row, 3, gr.Name);
+                SetCell(ws, row, 4, gr.ElementCount.ToString());
+                row++;
+            }
+            row++;
+            #endregion
+
+            #region ObjectStyles
+            SetCell(ws, row, 0, "Object styles Data:");
+
+            foreach (var item in data.CurrentObjectStyles)
+            {
+                SetCell(ws, row, 1, "Current Object Style");
+                SetCell(ws, row, 2, item.Parent);
+                SetCell(ws, row, 3, item.Subcategory);
+                row++;
+            }
+
+            foreach (var item in data.MissingObjectStyles)
+            {
+                SetCell(ws, row, 1, "Missing Object Style");
+                SetCell(ws, row, 2, item.Parent);
+                SetCell(ws, row, 3, item.Subcategory);
+                row++;
+            }
+
+            foreach (var item in data.NonCompliantObjectStyles)
+            {
+                SetCell(ws, row, 1, "Not Compliant Object Style");
+                SetCell(ws, row, 2, item.Parent);
+                SetCell(ws, row, 3, item.Subcategory == "" || item.Subcategory == null ? "Parent" : item.Subcategory);
+                SetCell(ws, row, 4, item.WrongInput);
+                row++;
+            }
+
+            row++;
+            #endregion
+
+            #region General checks sumups
+
+            row++;
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, "File Size");
+            SetCell(ws, row, 2, data.Filesize.ToString());
+            SetCell(ws, row, 3, sheetName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.ProjectNameIsConsistent)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.ProjectNameIsConsistent));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.ProjectNumberIsConsistent)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.ProjectNumberIsConsistent));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.HasNoErrorsOrWarnings)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.HasNoErrorsOrWarnings));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.LevelsComplyWithStandard)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.LevelsComplyWithStandard));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.HasNoInPlaceFamilies)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.HasNoInPlaceFamilies));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.BPBCoordinatesAreSet)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.BPBCoordinatesAreSet));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.SurveyCoordinatesAreSet)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.SurveyCoordinatesAreSet));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.PointCloudsAreInTheCorrectWS)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.PointCloudsAreInTheCorrectWS));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.RevitLinksCheck)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.RevitLinksCheck));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AllSheetViewsAreOnSheets)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AllSheetViewsAreOnSheets));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.ThereAreNoWorkViewsOnSheets)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.ThereAreNoWorkViewsOnSheets));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreWorksetsCompliantWithStandard)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreWorksetsCompliantWithStandard));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.ThereAreNoMissingWorksets)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.ThereAreNoMissingWorksets));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreThereElementsBeingMonitored)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreThereElementsBeingMonitored));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.IsViewBrowserOrganizationCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.IsViewBrowserOrganizationCompliant));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.IsSheetBrowserOrganizationCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.IsSheetBrowserOrganizationCompliant));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.IsScheduleBrowserOrganizationCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.IsScheduleBrowserOrganizationCompliant));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.DWGPass)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.DWGPass));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.FamiliesNotTooComplex)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.FamiliesNotTooComplex));
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, "TooBigFamiliesCheck");
+            SetCell(ws, row, 2, data.FamiliesTooComplex.Count().ToString());
+            SetCell(ws, row, 3, sheetName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName("AllOverlaysCheck"));
+            var allRevitLinksOverlays = DetectiveHelpers.FromBoolToPass(data.LinkedModels.All(x => x.IsOverlay));
+            SetCell(ws, row, 2, allRevitLinksOverlays.ToString());
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, "NonCompliantObjectStylesCheck");
+            SetCell(ws, row, 2, data.NonCompliantObjectStyles.Count().ToString());
+            SetCell(ws, row, 3, sheetName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, "ViewsUsingTemplateCheck");
+            SetCell(ws, row, 2, cr.PercentajeOfViewsUsingTemplate.ToString());
+            SetCell(ws, row, 3, sheetName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, "WarningsOnThisFile");
+            SetCell(ws, row, 2, data.Warnings.Count().ToString());
+            SetCell(ws, row, 3, sheetName);
+            row++;
+
+            SetCell(ws, row, 0, "Checks sum up");
+            SetCell(ws, row, 1, "MonitoringOnThisFile");
+            SetCell(ws, row, 2, data.MonitoringElements.Count().ToString());
+            SetCell(ws, row, 3, sheetName);
+            row++;
+
+            SetCell(ws, row, 1, "Element Count");
+            SetCell(ws, row, 2, data.ElementCount.ToString());
+            row++;
+
+
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreTextNotesTypesCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreTextNotesTypesCompliant));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreDimensionsTypesCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreDimensionsTypesCompliant));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.IsTheAnnotationContentLoaded)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.IsTheAnnotationContentLoaded));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreLinePatternsCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreLinePatternsCompliant));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreLineStylesCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreLineStylesCompliant));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreFillRegionTypesCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreFillRegionTypesCompliant));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreFillPatternsTypesCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreFillPatternsTypesCompliant));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.ImagesCheckResult)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.ImagesCheckResult));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.SkpCheckResult)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.SkpCheckResult));
+            row++;
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AllGenericModelsAreCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AllGenericModelsAreCompliant));
+            row++;
+
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreModelGroupsCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreModelGroupsCompliant));
+            row++;
+
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.AreDetailGroupsCompliant)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.AreDetailGroupsCompliant));
+            row++;
+
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.HasNoDuplicatedElements)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.HasNoDuplicatedElements));
+            row++;
+
+            SetCell(ws, row, 1, DetectiveHelpers.CheckVisibleName(nameof(cr.HasNoMirroredElements)));
+            SetCell(ws, row, 2, DetectiveHelpers.FromBoolToPass(cr.HasNoMirroredElements));
+            row++;
+
+            SetCell(ws, row, 1, "Amount of non complaint families");
+            SetCell(ws, row, 2, data.FamiliesTooComplex.Count().ToString());
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 1, "Non Compliant WS");
+            SetCell(ws, row, 2, data.NonCompliantWorksets.Count().ToString());
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            SetCell(ws, row, 1, "Views Without Template");
+            var viewsWithoutTemplate = data.ViewsWithoutTemplate.Count();
+            SetCell(ws, row, 2, viewsWithoutTemplate.ToString());
+            SetCell(ws, row, 3, data.FileName);
+            row++;
+
+            #endregion General Checks sumups
+            */
 
             BL.Logger.Debug("Step-20: Finished writing information to excel");
         }
@@ -340,6 +1122,40 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
                 elements = collector.ToList<Element>();
             }
             return elements;
+        }
+
+        private static string GetFailingElementsAsString(FailureMessage item)
+        {
+            string s = string.Empty;
+
+            var failingElements = item.GetFailingElements();
+
+            foreach (var failingElement in failingElements)
+            { s += failingElement.ToString() + ", "; }
+            return s;
+        }
+
+        private static List<string> GetFailingCategories(FailureMessage item)
+        {
+            List<string> result = new List<string>();
+            var failingElements = item.GetFailingElements();
+
+            if (failingElements == null || failingElements.Count() == 0)
+            {
+                result.Add("Generic");
+                return result;
+            }
+
+            foreach (var failingElement in failingElements)
+            {
+                var elem = BackGroundLayer.CurrentDoc.GetElement(failingElement);
+                if (elem != null && elem.Category != null && elem.Category.Name != null)
+                {
+                    result.Add(elem.Category.Name);
+                }
+            }
+
+            return result;
         }
     }
 }
