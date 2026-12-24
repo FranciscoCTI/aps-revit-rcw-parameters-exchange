@@ -102,7 +102,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
 
             BL.Logger.Debug("Step 19: Writing results to excel file");
 
-            int row = 3;
+            int row = 0;
 
             string sheetName = discipline;
 
@@ -329,12 +329,12 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
 
             #endregion Double Counting
 
-            /*
+            
             #region Views
             //Sheet views not on sheets
             SetCell(ws, row, 0, "ViewsNotOnSheets");
             row++;
-
+             
             foreach (var item in data.SheetViewsNotOnSheets)
             {
                 SetCell(ws, row, 1, "View Not On Sheet");
@@ -402,7 +402,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             }
             row++;
             #endregion Levels
-
+            
             #region Grids
             SetCell(ws, row, 0, "Grids information:");
             row++;
@@ -752,7 +752,9 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             row++;
             #endregion Fill Patterns and Regions
 
+
             #region Groups
+            BL.Logger.Debug("DEBUG-Groups");
             SetCell(ws, row, 0, "Groups");
             foreach (var gr in data.Groups.OrderBy(x => x.GroupType))
             {
@@ -766,6 +768,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             #endregion
 
             #region ObjectStyles
+            BL.Logger.Debug("DEBUG-Object styles");
             SetCell(ws, row, 0, "Object styles Data:");
 
             foreach (var item in data.CurrentObjectStyles)
@@ -797,7 +800,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             #endregion
 
             #region General checks sumups
-
+            BL.Logger.Debug("DEBUG-Check sum ups");
             row++;
             SetCell(ws, row, 0, "Checks sum up");
             SetCell(ws, row, 1, "File Size");
@@ -1025,8 +1028,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             row++;
 
             #endregion General Checks sumups
-            */
-
+            
             BL.Logger.Debug("Step-20: Finished writing information to excel");
         }
 
