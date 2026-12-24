@@ -8,7 +8,7 @@ using GHD_RevitTemplateAutomation;
 using GHD_APS_RevitTemplateAutomation.Helpers;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using libxl;
+
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -35,7 +35,7 @@ namespace GHD_APS_RevitTemplateAutomation
         {
             BL.Logger = new GHD_RevitTemplateAutomation.Models.FileLogger(filePath: null, appName: "GHD APS-Revit-Template-Automation");
 
-            RegisterLibXlResolver();
+
            
             DesignAutomationBridge.DesignAutomationReadyEvent += HandleDesignAutomationReadyEvent;
             return ExternalDBApplicationResult.Succeeded;
@@ -51,7 +51,7 @@ namespace GHD_APS_RevitTemplateAutomation
             BL.Logger?.Debug("Step-1: Registering libxl.dll resolver");
 
             string addinDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
-            NativeLibrary.SetDllImportResolver(typeof(libxl.Book).Assembly, (libraryName, assembly, searchPath) =>
+            /* NativeLibrary.SetDllImportResolver(typeof(libxl.Book).Assembly, (libraryName, assembly, searchPath) =>
             {
                 if (libraryName.Equals("libxl", StringComparison.OrdinalIgnoreCase) ||
                     libraryName.Equals("libxl.dll", StringComparison.OrdinalIgnoreCase))
@@ -63,7 +63,7 @@ namespace GHD_APS_RevitTemplateAutomation
                     }
                 }
                 return IntPtr.Zero;
-            });
+            }); */
         }
 
         public void HandleDesignAutomationReadyEvent(object sender, DesignAutomationReadyEventArgs e)

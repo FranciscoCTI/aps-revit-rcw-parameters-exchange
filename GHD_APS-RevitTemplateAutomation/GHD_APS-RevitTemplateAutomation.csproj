@@ -14,10 +14,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Reference Include="libxl.net">
-      <HintPath>Libraries\libxl.net.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
     <Reference Include="RevitAPI">
       <HintPath>C:\Program Files\Autodesk\Revit 2025\RevitAPI.dll</HintPath>
       <Private>false</Private>
@@ -32,10 +28,6 @@
     <None Update="GHD_APS-RevitTemplateAutomation.addin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="Libraries\libxl.dll">
-      <Link>libxl.dll</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
   </ItemGroup>
 
   <ItemGroup>
@@ -45,6 +37,7 @@
   <ItemGroup>
     <PackageReference Include="Autodesk.Forge.DesignAutomation" Version="6.0.2" />
     <PackageReference Include="Autodesk.Forge.DesignAutomation.Revit" Version="2026.0.0" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="NPOI" Version="2.7.5" />
   </ItemGroup>
 

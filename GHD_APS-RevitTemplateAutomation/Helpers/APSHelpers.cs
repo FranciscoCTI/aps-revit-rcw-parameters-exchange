@@ -6,7 +6,7 @@ using EnumsNET;
 using GHD_RevitTemplateAutomation;
 using GHD_RevitTemplateAutomation.RevitShared.Helpers;
 using GHD_RevitTemplateAutomation.RevitShared.Models.Detective;
-using libxl;
+using ClosedXML.Excel;
 using Newtonsoft.Json;
 using NPOI.HPSF;
 using NPOI.SS.Formula.Functions;
@@ -35,11 +35,10 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             BL.CurrentDoc = doc;
             BL.GetUnitSystem();
 
-            BL.DisciplinesToUse = new List<Enums.GHDDiscipline>();
-            BL.DisciplinesToUse.Add(Enums.GHDDiscipline.AR);
+            BL.DisciplinesToUse = [Enums.GHDDiscipline.AR];
 
             BL.Logger?.Debug("Step-12: Create Excel workbook.");
-            Book book = new XmlBook(); // use XmlBook() for xlsx
+            using var book = new XLWorkbook();
             if (null == book)
             {
                 throw new InvalidOperationException("Could not create XmlBook.");
@@ -87,7 +86,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             #endregion
             
             BL.Logger?.Debug("Step-21: Saving Excel to: " + exportingFileName);
-            book.save(exportingFileName);
+            book.SaveAs(exportingFileName);
             if (!string.Equals(exportingFileName, "result.xls", StringComparison.OrdinalIgnoreCase))
             {
                 File.Copy(exportingFileName, "result.xls", overwrite: true);
@@ -96,7 +95,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             return true;
         }
 
-        private static void SetProjectInfoToExcel(Book book, HierarchyNode rootNode, string discipline)
+        private static void SetProjectInfoToExcel(XLWorkbook book, HierarchyNode rootNode, string discipline)
         {
             PowerBIData data = BL.CurrentPBIData;
             CheckResults cr = BL.CurrentCheckResults;
@@ -107,7 +106,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
 
             string sheetName = discipline;
 
-            Sheet ws = book.addSheet(sheetName);
+            IXLWorksheet ws = book.Worksheets.Add(sheetName);
             
             #region Project identification
             SetCell(ws, row, 0, "Check ID");
@@ -274,29 +273,31 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             row++;
             #endregion location Data
 
-            /*
+            
             #region Warnings
             SetCell(ws, row, 0, "Warnings");
             row++;
 
+            BL.Logger.Debug("WARNINGS");
+            BL.Logger.Debug(data.Warnings.Count().ToString());
             foreach (var item in data.Warnings)
             {
+                FailureMessage fm = item as FailureMessage;
+                if (fm == null) continue;
                 try
                 {
+                    string mess = fm.GetDescriptionText();
+                    string severity = fm.GetSeverity().ToString();
+                    string failingElements = GetFailingElementsAsString(fm);
+                    List<string> failingCategories = GetFailingCategories(fm);
+                    string mainCat = failingCategories
+                        .GroupBy(x => x)
+                        .OrderByDescending(g => g.Count())
+                        .FirstOrDefault()?.Key ?? string.Empty;
                     SetCell(ws, row, 1, "Warning");
-
-                    string mess = item.GetDescriptionText();
                     SetCell(ws, row, 2, mess);
-
-                    string severity = item.GetSeverity().ToString();
+                    BL.Logger.Debug("WR-" + mess);
                     SetCell(ws, row, 3, severity);
-
-                    string failingElements = GetFailingElementsAsString(item);
-
-                    List<string> failingCategories = GetFailingCategories(item);
-
-                    var mainCat = failingCategories.GroupBy(x => x).ToList().OrderBy(y => y.Count()).ToList().Last().Key;
-
                     SetCell(ws, row, 4, failingElements);
                     SetCell(ws, row, 5, mainCat);
                     SetCell(ws, row, 6, sheetName);
@@ -304,14 +305,13 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
                 }
                 catch (System.Exception e)
                 {
-                    BL.Logger.Debug(e.Message);
-                    BL.Logger.Debug(item.GetDescriptionText());
+                    BL.Logger.Debug($"There was a problem with this warning: {e}");
                 }
             }
-
             row++;
             #endregion Warnings
 
+            
             #region Double Counting
             
             SetCell(ws, row, 0, "Double Counting Elements");
@@ -326,9 +326,10 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             }
 
             row++;
-            
+
             #endregion Double Counting
 
+            /*
             #region Views
             //Sheet views not on sheets
             SetCell(ws, row, 0, "ViewsNotOnSheets");
@@ -1029,9 +1030,9 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             BL.Logger.Debug("Step-20: Finished writing information to excel");
         }
 
-        private static void SetCell(Sheet ws, int row, int col, string value)
+        private static void SetCell(IXLWorksheet ws, int row, int col, string? value)
         {
-            ws.writeStr(row, col, value);
+            ws.Cell(row + 1, col + 1).Value = value ?? "Null";
         }
 
         /// <summary>
