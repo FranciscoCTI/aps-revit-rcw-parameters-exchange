@@ -72,15 +72,18 @@
     <PackageReference Include="Autodesk.Forge.DesignAutomation.Revit" Version="2026.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GHD_APS-RevitTemplateAutomation\GHD_APS-RevitTemplateAutomation.csproj" />
+  </ItemGroup>
   <PropertyGroup>
     <PostBuildEvent>
-xcopy /Y /F "$(SolutionDir)ExportImportExcel.bundle\Contents\ExportImportExcel.addin" "$(AppData)\Autodesk\REVIT\Addins\2026\"
-xcopy /Y /F "$(SolutionDir)ExportImportExcel.bundle\Contents\libxl.dll" "$(AppData)\Autodesk\REVIT\Addins\2026\"
-xcopy /Y /F "$(SolutionDir)ExportImportExcel.bundle\Contents\libxl.net.dll" "$(AppData)\Autodesk\REVIT\Addins\2026\"
-xcopy /Y /F "$(TargetPath)ExportImportExcel.dll" "$(AppData)\Autodesk\REVIT\Addins\2026\"
-xcopy /Y /F "$(TargetDir)ExportImportExcel.dll" "$(SolutionDir)ExportImportExcel.bundle\Contents\"
-if exist "$(SolutionDir)..\public\bundles\ExportImportExcel.zip" del /F "$(SolutionDir)..\public\bundles\ExportImportExcel.zip"
-"C:\Program Files\7-Zip\7z.exe" a -tzip "$(SolutionDir)..\public\bundles\ExportImportExcel.zip" "$(SolutionDir)ExportImportExcel.bundle\" -xr0!*.pdb</PostBuildEvent>
+xcopy /Y /F "$(ProjectDir)ExportImportExcel.bundle\Contents\ExportImportExcel.addin" "$(AppData)\Autodesk\REVIT\Addins\2026\"
+xcopy /Y /F "$(ProjectDir)ExportImportExcel.bundle\Contents\libxl.dll" "$(AppData)\Autodesk\REVIT\Addins\2026\"
+xcopy /Y /F "$(ProjectDir)ExportImportExcel.bundle\Contents\libxl.net.dll" "$(AppData)\Autodesk\REVIT\Addins\2026\"
+xcopy /Y /F "$(TargetPath)" "$(AppData)\Autodesk\REVIT\Addins\2026\"
+xcopy /Y /F "$(TargetDir)ExportImportExcel.dll" "$(ProjectDir)ExportImportExcel.bundle\Contents\"
+if exist "$(ProjectDir)..\public\bundles\ExportImportExcel.zip" del /F "$(ProjectDir)..\public\bundles\ExportImportExcel.zip"
+"C:\Program Files\7-Zip\7z.exe" a -tzip "$(ProjectDir)..\public\bundles\ExportImportExcel.zip" "$(ProjectDir)ExportImportExcel.bundle\" -xr0!*.pdb</PostBuildEvent>
     <AssemblyTitle>XtraCs</AssemblyTitle>
     <Description>Revit API Introduction XtraCs Labs</Description>
     <Company>Autodesk, Inc.</Company>

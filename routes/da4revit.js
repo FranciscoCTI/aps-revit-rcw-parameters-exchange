@@ -17,7 +17,7 @@
 /////////////////////////////////////////////////////////////////////
 
 const express = require('express');
-const { credentials }= require('../config');
+const { credentials, designAutomation }= require('../config');
 
 const {
     BucketsApi,
@@ -26,6 +26,7 @@ const {
 } = require('forge-apis');
 
 const { OAuth } = require('./common/oauthImp');
+const { downloadSharePointFolderFiles } = require('./common/sharepointImp');
 
 const { 
     delay,
@@ -41,6 +42,17 @@ const SOCKET_TOPIC_WORKITEM = 'Workitem-Notification';
 const Temp_Output_File_Name = 'RevitParams.xls';
 
 let router = express.Router();
+
+///////////////////////////////////////////////////////////////////////
+/// Real-time log streaming endpoint called by Design Automation
+///////////////////////////////////////////////////////////////////////
+router.post('/da4revit/v1/log', (req, res) => {
+    const { logKey, line } = req.body || {};
+    if (line && global.MyApp && global.MyApp.SocketIo) {
+        global.MyApp.SocketIo.emit('Workitem-Log', { logKey, line });
+    }
+    res.status(200).end();
+});
 
 
 ///////////////////////////////////////////////////////////////////////
@@ -90,12 +102,42 @@ router.get('/da4revit/v1/revit/excel', async (req, res, next) => {
     try {
         // migrate to use new S3 upload API
         const objectApi = new ObjectsApi();
-        var response = await objectApi.getS3UploadURL(bucketKey, Temp_Output_File_Name, null, oauth_client, oauth_token);
+        var response = await objectApi.getS3UploadURL(bucketKey, Temp_Output_File_Name, { minutesExpiration: 60 }, oauth_client, oauth_token);
         const signedS3Info = {
             BucketKey: bucketKey,
             ObjectKey: Temp_Output_File_Name,
             UploadKey: response.body.uploadKey
         };
+        let contentFiles = [];
+        if (inputJson.itemUrl) {
+            const projMatch = /^([^\s-]+)/.exec((inputJson.projectName || '').trim());
+            const projectNumber = projMatch ? projMatch[1] : null;
+            contentFiles = await getContentFolderFiles(
+                inputJson.itemUrl,
+                projectNumber,
+                req.oauth_client,
+                req.oauth_token
+            );
+            if (contentFiles.length > 0) {
+                inputJson.contentFiles = contentFiles;
+                console.log('Found Content folder files:', contentFiles.map(f => f.fileName));
+            } else {
+                console.log('No matching Excel files found in ACC Content folder.');
+            }
+        }
+        const logKey = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        if (designAutomation.webhook_url) {
+            try {
+                inputJson.logUrl = new URL('/api/aps/da4revit/v1/log', designAutomation.webhook_url).toString();
+                inputJson.logKey = logKey;
+            } catch (e) { }
+        }
+        const paramsKey = `params_${logKey}.json`;
+        const paramsUploadRes = await objectApi.getS3UploadURL(bucketKey, paramsKey, { minutesExpiration: 60 }, oauth_client, oauth_token);
+        await fetch(paramsUploadRes.body.urls[0], { method: 'PUT', body: JSON.stringify(inputJson) });
+        await objectApi.completeS3Upload(bucketKey, paramsKey, { uploadKey: paramsUploadRes.body.uploadKey }, null, oauth_client, oauth_token);
+        const paramsDownloadRes = await objectApi.getS3DownloadURL(bucketKey, paramsKey, { minutesExpiration: 60 }, oauth_client, oauth_token);
+        inputJson._paramsFileUrl = paramsDownloadRes.body.url;
         let result = await exportExcel( inputJson, response.body.urls[0], signedS3Info, req.oauth_token, oauth_token);
         if (result === null || result.statusCode !== 200) {
             console.log('failed to export the excel file');
@@ -103,19 +145,20 @@ router.get('/da4revit/v1/revit/excel', async (req, res, next) => {
             return;
         }
         console.log('Submitted the workitem: ' + result.body.id);
+
         const exportInfo = {
             "workItemId": result.body.id,
             "workItemStatus": result.body.status,
-            "ExtraInfo": null
+            "ExtraInfo": null, "logKey": logKey, "contentFiles": contentFiles.map(f => f.fileName)
         };
         res.status(200).end(JSON.stringify(exportInfo));
     } catch (err) {
-        console.log('get exception while exporting parameters to Excel')
+        console.error('get exception while exporting parameters to Excel:', err);
         let workitemStatus = {
             'Status': "Failed"
         };
         global.MyApp.SocketIo.emit(SOCKET_TOPIC_WORKITEM, workitemStatus);
-        res.status(500).end(JSON.stringify(err));
+        res.status(500).json({ error: err?.message || err?.statusMessage || String(err) });
     }
 });
 
@@ -171,7 +214,7 @@ router.post('/da4revit/v1/revit/excel', async (req, res, next) => {
         const exportInfo = {
             "workItemId": result.body.id,
             "workItemStatus": result.body.status,
-            "ExtraInfo": null
+            "ExtraInfo": null, "logKey": logKey, "contentFiles": contentFiles.map(f => f.fileName)
         };
         res.status(200).end(JSON.stringify(exportInfo));
 
@@ -181,7 +224,7 @@ router.post('/da4revit/v1/revit/excel', async (req, res, next) => {
             'Status': "Failed"
         };
         global.MyApp.SocketIo.emit(SOCKET_TOPIC_WORKITEM, workitemStatus);
-        res.status(500).end(JSON.stringify(err));
+        res.status(500).json({ error: err?.message || err?.statusMessage || String(err) });
     }
 });
 
@@ -231,7 +274,16 @@ router.get('/da4revit/v1/revit/:workitem_id', async(req, res, next) => {
         const oauth_client = oauth.get2LeggedClient();;
         const oauth_token = await oauth_client.authenticate();        
         let workitemRes = await getWorkitemStatus(workitemId, oauth_token.access_token);
-        res.status(200).end(JSON.stringify(workitemRes.body));
+        const body = workitemRes.body || {};
+        if (body.reportUrl && body.status && body.status !== 'pending' && body.status !== 'inprogress') {
+            try {
+                const reportRes = await fetch(body.reportUrl);
+                if (reportRes.ok) {
+                    body.reportLog = await reportRes.text();
+                }
+            } catch (e) { }
+        }
+        res.status(200).end(JSON.stringify(body));
     } catch (err) {
         res.status(500).end("error");
     }
@@ -249,8 +301,19 @@ router.post('/callback/designautomation', async (req, res, next) => {
     let workitemStatus = {
         'WorkitemId': req.body.id,
         'Status': "Success",
-        'ExtraInfo' : null
+        'ExtraInfo' : null,
+        'ReportLog' : null
     };
+    if (req.body.reportUrl) {
+        try {
+            const reportRes = await fetch(req.body.reportUrl);
+            if (reportRes.ok) {
+                workitemStatus.ReportLog = await reportRes.text();
+            }
+        } catch (reportErr) {
+            console.log('Failed to fetch Design Automation reportUrl:', reportErr);
+        }
+    }
     if (req.body.status === 'success') {
         const workitem = workitemList.find( (item) => {
             return item.workitemId === req.body.id;
@@ -292,7 +355,20 @@ router.post('/callback/designautomation', async (req, res, next) => {
                 const res = await objectApi.completeS3Upload(workitem.signedS3Info.BucketKey, workitem.signedS3Info.ObjectKey, { uploadKey: workitem.signedS3Info.UploadKey }, null, req.oauth_client, workitem.access_token_2Legged)
                 const downloadInfo = await objectApi.getS3DownloadURL( res.body.bucketKey, res.body.objectKey, null, req.oauth_client, workitem.access_token_2Legged );
                 workitemStatus.Status = 'Completed';
-                workitemStatus.ExtraInfo = downloadInfo.body.url;
+                // Download URL is only used internally by saveResultToSameCloudFolder; not sent to client.
+                if (workitem.itemUrl && workitem.access_token_3Legged) {
+                    const nameMatch = workitemStatus.ReportLog && /Exporting file name is:\s*([^\r\n]+\.xlsx)/i.exec(workitemStatus.ReportLog);
+                    const safeProjectName = (workitem.projectName || 'Project').replace(/%/g, 'pct').replace(/[\\/:*?"<>|]/g, '_').trim();
+                    const outputFileName = nameMatch ? nameMatch[1].trim() : `GHD_PBI_DataFor_${safeProjectName}.xlsx`;
+                    const cloudMsg = await saveResultToSameCloudFolder(
+                        workitem.itemUrl,
+                        outputFileName,
+                        downloadInfo.body.url,
+                        req.oauth_client,
+                        workitem.access_token_3Legged
+                    );
+                    workitemStatus.ReportLog = (workitemStatus.ReportLog ? workitemStatus.ReportLog + '\n' : '') + cloudMsg;
+                }
             }catch(err){
                 console.log("Failed to upload the output excel due to "+ err);
                 workitemStatus.Status = 'Failed';
@@ -301,16 +377,244 @@ router.post('/callback/designautomation', async (req, res, next) => {
             workitemStatus.Status = 'Failed';
         }
         global.MyApp.SocketIo.emit(SOCKET_TOPIC_WORKITEM, workitemStatus);
+        if (workitem.tempCloudFile && workitem.access_token_3Legged) {
+            const cleanupMsg = await deleteCloudItem(workitem.tempCloudFile.projectId, workitem.tempCloudFile.itemId, workitem.tempCloudFile.fileName, workitem.access_token_3Legged);
+            workitemStatus.ReportLog = (workitemStatus.ReportLog ? workitemStatus.ReportLog + '\n' : '') + cleanupMsg;
+        }
         // Remove the workitem after it's done
         workitemList.splice(index, 1);
     }else{
         // Report if not successful.
         workitemStatus.Status = 'Failed';
+        const failedIdx = workitemList.findIndex(item => item.workitemId === req.body.id);
+        if (failedIdx >= 0) {
+            const failedWi = workitemList[failedIdx];
+            if (failedWi.tempCloudFile && failedWi.access_token_3Legged) {
+                const cleanupMsg = await deleteCloudItem(failedWi.tempCloudFile.projectId, failedWi.tempCloudFile.itemId, failedWi.tempCloudFile.fileName, failedWi.access_token_3Legged);
+                workitemStatus.ReportLog = (workitemStatus.ReportLog ? workitemStatus.ReportLog + '\n' : '') + cleanupMsg;
+            }
+            workitemList.splice(failedIdx, 1);
+        }
         global.MyApp.SocketIo.emit(SOCKET_TOPIC_WORKITEM, workitemStatus);
         console.log(req.body);
     }
     return;
 })
 
+
+async function uploadBufferToSameCloudFolder(itemUrl, fileName, fileBuffer, oauthClient, token3Legged) {
+    try {
+        const parts = itemUrl.split('/');
+        const itemsIdx = parts.lastIndexOf('items');
+        if (itemsIdx < 1 || itemsIdx + 1 >= parts.length) {
+            return { ok: false, message: 'Skipped ACC folder upload: invalid itemUrl.' };
+        }
+        const projectId = decodeURIComponent(parts[itemsIdx - 1]);
+        const itemId = decodeURIComponent(parts[itemsIdx + 1]);
+        const accessToken = token3Legged.access_token;
+        const headers = {
+            Authorization: 'Bearer ' + accessToken,
+            'Content-Type': 'application/vnd.api+json'
+        };
+
+        const parentRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/parent`, { headers });
+        if (!parentRes.ok) return { ok: false, message: `Failed to get parent folder (${parentRes.status}).` };
+        const parentJson = await parentRes.json();
+        const folderId = parentJson?.data?.id;
+        if (!folderId) return { ok: false, message: 'Failed to resolve parent folderId.' };
+
+        const storageRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/storage`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                jsonapi: { version: '1.0' },
+                data: {
+                    type: 'objects',
+                    attributes: { name: fileName },
+                    relationships: {
+                        target: { data: { type: 'folders', id: folderId } }
+                    }
+                }
+            })
+        });
+        if (!storageRes.ok) return { ok: false, message: `Failed to create ACC storage (${storageRes.status}).` };
+        const storageJson = await storageRes.json();
+        const storageId = storageJson?.data?.id;
+        const match = /^urn:adsk\.objects:os\.object:([^/]+)\/(.+)$/.exec(storageId || '');
+        if (!match) return { ok: false, message: `Unexpected storage id: ${storageId}` };
+        const [, bucketKey, objectKey] = match;
+
+        const objectApi = new ObjectsApi();
+        const s3UrlRes = await objectApi.getS3UploadURL(bucketKey, objectKey, null, oauthClient, token3Legged);
+        const putRes = await fetch(s3UrlRes.body.urls[0], { method: 'PUT', body: fileBuffer });
+        if (!putRes.ok) return { ok: false, message: `Failed to upload ${fileName} to S3 (${putRes.status}).` };
+        await objectApi.completeS3Upload(bucketKey, objectKey, { uploadKey: s3UrlRes.body.uploadKey }, null, oauthClient, token3Legged);
+
+        const contentsRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/folders/${encodeURIComponent(folderId)}/contents`, { headers });
+        const contentsJson = contentsRes.ok ? await contentsRes.json() : { data: [] };
+        const existingItem = (contentsJson.data || []).find(e => e.type === 'items' && e.attributes?.displayName === fileName);
+
+        if (existingItem) {
+            const verRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/versions`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    jsonapi: { version: '1.0' },
+                    data: {
+                        type: 'versions',
+                        attributes: { name: fileName, extension: { type: 'versions:autodesk.bim360:File', version: '1.0' } },
+                        relationships: {
+                            item: { data: { type: 'items', id: existingItem.id } },
+                            storage: { data: { type: 'objects', id: storageId } }
+                        }
+                    }
+                })
+            });
+            return {
+                ok: verRes.ok,
+                projectId,
+                itemId: existingItem.id,
+                message: verRes.ok ? `Uploaded new version of ${fileName} to ACC/BIM360 folder.` : `Failed to create version (${verRes.status}).`
+            };
+        } else {
+            const itemCreateRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    jsonapi: { version: '1.0' },
+                    included: [{
+                        type: 'versions',
+                        id: '1',
+                        attributes: { name: fileName, extension: { type: 'versions:autodesk.bim360:File', version: '1.0' } },
+                        relationships: { storage: { data: { type: 'objects', id: storageId } } }
+                    }],
+                    data: {
+                        type: 'items',
+                        attributes: { displayName: fileName, extension: { type: 'items:autodesk.bim360:File', version: '1.0' } },
+                        relationships: {
+                            tip: { data: { type: 'versions', id: '1' } },
+                            parent: { data: { type: 'folders', id: folderId } }
+                        }
+                    }
+                })
+            });
+            const createdJson = itemCreateRes.ok ? await itemCreateRes.json() : null;
+            return {
+                ok: itemCreateRes.ok,
+                projectId,
+                itemId: createdJson?.data?.id || null,
+                message: itemCreateRes.ok ? `Created ${fileName} in ACC/BIM360 folder.` : `Failed to create item (${itemCreateRes.status}).`
+            };
+        }
+    } catch (err) {
+        console.log('uploadBufferToSameCloudFolder error:', err);
+        return { ok: false, message: `Error uploading to ACC/BIM360 folder: ${err.message || err}` };
+    }
+}
+
+async function saveResultToSameCloudFolder(itemUrl, fileName, downloadUrl, oauthClient, token3Legged) {
+    const fileRes = await fetch(downloadUrl);
+    if (!fileRes.ok) return `Failed to download result.xls (${fileRes.status}).`;
+    const fileBuffer = Buffer.from(await fileRes.arrayBuffer());
+    const result = await uploadBufferToSameCloudFolder(itemUrl, fileName, fileBuffer, oauthClient, token3Legged);
+    return result.message;
+}
+
+async function deleteCloudItem(projectId, itemId, fileName, token3Legged) {
+    try {
+        const res = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/versions`, {
+            method: 'POST',
+            headers: {
+                Authorization: 'Bearer ' + token3Legged.access_token,
+                'Content-Type': 'application/vnd.api+json'
+            },
+            body: JSON.stringify({
+                jsonapi: { version: '1.0' },
+                data: {
+                    type: 'versions',
+                    attributes: {
+                        extension: { type: 'versions:autodesk.core:Deleted', version: '1.0' }
+                    },
+                    relationships: {
+                        item: { data: { type: 'items', id: itemId } }
+                    }
+                }
+            })
+        });
+        return res.ok
+            ? `Removed temporary SharePoint file ${fileName} from ACC/BIM360 folder.`
+            : `Failed to remove temporary SharePoint file ${fileName} (${res.status}).`;
+    } catch (err) {
+        console.log('deleteCloudItem error:', err);
+        return `Error removing temporary SharePoint file ${fileName}: ${err.message || err}`;
+    }
+}
+
+async function getContentFolderFiles(itemUrl, projectNumber, oauthClient, token3Legged) {
+    try {
+        const parts = itemUrl.split('/');
+        const itemsIdx = parts.lastIndexOf('items');
+        if (itemsIdx < 1 || itemsIdx + 1 >= parts.length) return [];
+
+        const projectId = decodeURIComponent(parts[itemsIdx - 1]);
+        const itemId = decodeURIComponent(parts[itemsIdx + 1]);
+        const headers = { Authorization: 'Bearer ' + token3Legged.access_token };
+
+        const parentRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/parent`, { headers });
+        if (!parentRes.ok) {
+            console.log(`Content lookup: failed to get parent folder (${parentRes.status})`);
+            return [];
+        }
+        const folderId = (await parentRes.json())?.data?.id;
+        if (!folderId) return [];
+
+        const parentContentsRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/folders/${encodeURIComponent(folderId)}/contents`, { headers });
+        if (!parentContentsRes.ok) return [];
+        const parentContents = (await parentContentsRes.json())?.data || [];
+
+        const contentFolder = parentContents.find(
+            e => e.type === 'folders' && e.attributes?.displayName?.toLowerCase() === 'content'
+        );
+        if (!contentFolder) {
+            console.log('Content subfolder not found next to the .rvt file.');
+            return [];
+        }
+
+        const contentRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/folders/${encodeURIComponent(contentFolder.id)}/contents`, { headers });
+        if (!contentRes.ok) return [];
+        const contentItems = (await contentRes.json())?.data || [];
+
+        const excelItems = contentItems.filter(e => {
+            if (e.type !== 'items') return false;
+            const name = (e.attributes?.displayName || '').toUpperCase();
+            if (!name.endsWith('.XLSX') && !name.endsWith('.XLS')) return false;
+            const isTemplateSource = name.includes('GHD_TEMPLATE_SOURCE');
+            const hasUnit = name.includes('MET') || name.includes('IMP');
+            const isProj = name.includes('_PROJ_');
+            const matchesProj = !isProj || !projectNumber || name.includes(projectNumber.toUpperCase());
+            return isTemplateSource && hasUnit && matchesProj;
+        });
+
+        const objectApi = new ObjectsApi();
+        const results = [];
+        for (const item of excelItems) {
+            const tipRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(item.id)}/tip`, { headers });
+            if (!tipRes.ok) continue;
+            const storageId = (await tipRes.json())?.data?.relationships?.storage?.data?.id;
+            const match = /^urn:adsk\.objects:os\.object:([^/]+)\/(.+)$/.exec(storageId || '');
+            if (!match) continue;
+            const [, bucketKey, objectKey] = match;
+            const dlRes = await objectApi.getS3DownloadURL(bucketKey, objectKey, { minutesExpiration: 60 }, oauthClient, token3Legged);
+            results.push({
+                fileName: item.attributes.displayName,
+                url: dlRes.body.url
+            });
+        }
+        return results;
+    } catch (err) {
+        console.log('getContentFolderFiles error:', err);
+        return [];
+    }
+}
 
 module.exports = router;

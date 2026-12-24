@@ -1284,3 +1284,4 @@ FodyWeavers.xsd
 GHD_APS-RevitTemplateAutomation/GHD_APS-RevitTemplateAutomation.bundle
 ExportImportExcelPlugin/ExportImportExcel.bundle
 public/bundles/GHD_APS-RevitTemplateAutomation.zip
+/GHD_APS-RevitTemplateAutomation/ExportImportExcel.bundle/Contents/ExportImportExcel.dll

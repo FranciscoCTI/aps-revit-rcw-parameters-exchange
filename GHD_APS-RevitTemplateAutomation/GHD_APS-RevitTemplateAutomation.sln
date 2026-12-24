@@ -1,9 +1,11 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
-VisualStudioVersion = 17.14.38010.16 d17.14
+VisualStudioVersion = 17.14.38010.16
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GHD_APS-RevitTemplateAutomation", "GHD_APS-RevitTemplateAutomation.csproj", "{6AAC2CB9-01CF-9700-5D47-E59751F17280}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExportImportExcel", "..\ExportImportExcelPlugin\ExportImportExcel.csproj", "{1A951396-60D7-3A58-DE67-23CA531CF2AB}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -15,6 +17,10 @@ Global
 		{6AAC2CB9-01CF-9700-5D47-E59751F17280}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{6AAC2CB9-01CF-9700-5D47-E59751F17280}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{6AAC2CB9-01CF-9700-5D47-E59751F17280}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1A951396-60D7-3A58-DE67-23CA531CF2AB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1A951396-60D7-3A58-DE67-23CA531CF2AB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1A951396-60D7-3A58-DE67-23CA531CF2AB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1A951396-60D7-3A58-DE67-23CA531CF2AB}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
