@@ -18,6 +18,9 @@ using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using System.Linq;
+using ClosedXML.Excel;
+using GHD_RevitTemplateAutomation.RevitShared.Helpers;
+using Enums = GHD_RevitTemplateAutomation.Helpers.Enums;
 using BL = GHD_RevitTemplateAutomation.BackGroundLayer;
 
 #endregion 
@@ -44,26 +47,6 @@ namespace GHD_APS_RevitTemplateAutomation
         public ExternalDBApplicationResult OnShutdown(ControlledApplication app)
         {
             return ExternalDBApplicationResult.Succeeded;
-        }
-
-        private static void RegisterLibXlResolver()
-        {
-            BL.Logger?.Debug("Step-1: Registering libxl.dll resolver");
-
-            string addinDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
-            /* NativeLibrary.SetDllImportResolver(typeof(libxl.Book).Assembly, (libraryName, assembly, searchPath) =>
-            {
-                if (libraryName.Equals("libxl", StringComparison.OrdinalIgnoreCase) ||
-                    libraryName.Equals("libxl.dll", StringComparison.OrdinalIgnoreCase))
-                {
-                    string nativePath = Path.Combine(addinDir, "libxl.dll");
-                    if (File.Exists(nativePath))
-                    {
-                        return NativeLibrary.Load(nativePath);
-                    }
-                }
-                return IntPtr.Zero;
-            }); */
         }
 
         public void HandleDesignAutomationReadyEvent(object sender, DesignAutomationReadyEventArgs e)
@@ -99,7 +82,16 @@ namespace GHD_APS_RevitTemplateAutomation
 
             string region = string.IsNullOrEmpty(inputParams.Region) ? ModelPathUtils.CloudRegionUS : inputParams.Region;
             BL.Logger?.Debug($"Input params -> Region: {region}, ProjectGuid: {inputParams.ProjectGuid}, ModelGuid: {inputParams.ModelGuid}");
-            var candidateRegions = new[] { region, "CAN", ModelPathUtils.CloudRegionUS, ModelPathUtils.CloudRegionEMEA, "AUS", "GBR", "DEU", "IND", "JPN" }.Distinct();
+            var candidateRegions = new[] { region, "CAN", ModelPathUtils.CloudRegionUS, ModelPathUtils.CloudRegionEMEA, "AUS", "GBR", "DEU", "IND", "JPN" }.Distinct().ToArray();
+            rvtApp.FailuresProcessing += OnFailuresProcessing;
+
+            var openOptions = new OpenOptions();
+            openOptions.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
+
+            if (inputParams.Models != null && inputParams.Models.Count > 0)
+            {
+                return ProcessProjectModels(rvtApp, inputParams, candidateRegions, openOptions);
+            }
             ModelPath cloudModelPath = null;
             System.Exception lastRegionEx = null;
             foreach (var candidateRegion in candidateRegions)
@@ -121,10 +113,10 @@ namespace GHD_APS_RevitTemplateAutomation
             rvtApp.FailuresProcessing += OnFailuresProcessing;
 
             BL.Logger?.Debug("Step-7: Revit starts openning Revit Cloud Model");
-            var openOptions = new OpenOptions();
-            var worksetConfig = new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets);
+            // openOptions already initialized above
+
     
-            openOptions.SetOpenWorksetsConfiguration(worksetConfig);
+
 
             BL.Logger?.Debug("Step-8: Opening Revit Cloud Model");
             Document doc = rvtApp.OpenDocumentFile(cloudModelPath, openOptions);
@@ -153,6 +145,125 @@ namespace GHD_APS_RevitTemplateAutomation
         /// Helper to get all Elements for a given category,
         /// identified either by a built-in category or by a category name.
         /// </summary>
+        private static bool ProcessProjectModels(Application rvtApp, InputParams inputParams, string[] candidateRegions, OpenOptions openOptions)
+        {
+            using var book = new XLWorkbook();
+            string? resolvedExportFileName = null;
+            var contentFiles = inputParams.ContentFiles?.Select(c => (c.FileName, c.Url)).ToList();
+
+            foreach (var modelEntry in inputParams.Models)
+            {
+                BL.Logger?.Info($"Processing model: {modelEntry.FileName} (ProjectGuid: {modelEntry.ProjectGuid}, ModelGuid: {modelEntry.ModelGuid})");
+                ModelPath? cloudPath = ResolveCloudModelPath(candidateRegions, modelEntry.ProjectGuid, modelEntry.ModelGuid);
+                if (cloudPath == null)
+                {
+                    BL.Logger?.Warn($"Skipping '{modelEntry.FileName}': could not resolve cloud model path in any region.");
+                    continue;
+                }
+
+                Document? doc = null;
+                try
+                {
+                    doc = rvtApp.OpenDocumentFile(cloudPath, openOptions);
+                    if (doc == null)
+                    {
+                        BL.Logger?.Warn($"Skipping '{modelEntry.FileName}': OpenDocumentFile returned null.");
+                        continue;
+                    }
+
+                    string? disciplineText = TryGetGlobalParameterText(doc, "GHD_Discipline");
+                    if (string.IsNullOrWhiteSpace(disciplineText))
+                    {
+                        BL.Logger?.Info($"Skipping '{modelEntry.FileName}': global parameter 'GHD_Discipline' not found or empty.");
+                        continue;
+                    }
+
+                    string trimmedDisc = disciplineText.Trim();
+                    Enums.GHDDiscipline resolvedDisc = ResolveDisciplineEnum(trimmedDisc);
+                    BL.Logger?.Info($"Found GHD_Discipline='{trimmedDisc}' (mapped enum: {resolvedDisc}) in '{modelEntry.FileName}'.");
+
+                    APSHelpers.AppendModelToWorkbook(book, doc, trimmedDisc, resolvedDisc, contentFiles, out string modelExportFileName);
+                    resolvedExportFileName ??= modelExportFileName;
+                }
+                catch (System.Exception ex)
+                {
+                    BL.Logger?.Error(ex, $"Failed processing model '{modelEntry.FileName}':");
+                }
+                finally
+                {
+                    if (doc != null)
+                    {
+                        try { doc.Close(false); } catch { }
+                    }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(resolvedExportFileName))
+            {
+                string rawProj = string.IsNullOrWhiteSpace(inputParams.ProjectNumber) ? inputParams.ProjectName : inputParams.ProjectNumber;
+                string safeProj = (rawProj ?? "Project").Replace("%", "pct").Trim();
+                if (string.IsNullOrWhiteSpace(safeProj)) safeProj = "Project";
+                resolvedExportFileName = "GHD_PBI_DataFor_" + safeProj + ".xlsx";
+            }
+
+            if (book.Worksheets.Count == 0)
+            {
+                BL.Logger?.Warn("No models had a valid 'GHD_Discipline' global parameter. Writing NoData placeholder sheet.");
+                var ws = book.Worksheets.Add("NoData");
+                ws.Cell(1, 1).Value = "No Revit models with GHD_Discipline global parameter were found.";
+            }
+
+            BL.Logger?.Debug("Exporting file name is: " + resolvedExportFileName);
+            book.SaveAs(resolvedExportFileName);
+            if (!string.Equals(resolvedExportFileName, "result.xls", StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(resolvedExportFileName, "result.xls", overwrite: true);
+            }
+            BL.Logger?.Debug("Step-22: Project Excel file saved.");
+            return true;
+        }
+
+        private static ModelPath? ResolveCloudModelPath(string[] candidateRegions, Guid projectGuid, Guid modelGuid)
+        {
+            foreach (var candidateRegion in candidateRegions)
+            {
+                try
+                {
+                    var path = ModelPathUtils.ConvertCloudGUIDsToCloudPath(candidateRegion, projectGuid, modelGuid);
+                    BL.Logger?.Debug($"Step-6: Resolved cloud model path using region: {candidateRegion}");
+                    return path;
+                }
+                catch (System.Exception ex)
+                {
+                    BL.Logger?.Debug($"Region '{candidateRegion}' failed: {ex.Message}");
+                }
+            }
+            return null;
+        }
+
+        private static string? TryGetGlobalParameterText(Document doc, string paramName)
+        {
+            if (!GlobalParametersManager.AreGlobalParametersAllowed(doc))
+                return null;
+            ElementId gpId = GlobalParametersManager.FindByName(doc, paramName);
+            if (gpId == ElementId.InvalidElementId)
+                return null;
+            if (doc.GetElement(gpId) is GlobalParameter gp && gp.GetValue() is StringParameterValue strVal)
+                return strVal.Value;
+            return null;
+        }
+
+        private static Enums.GHDDiscipline ResolveDisciplineEnum(string disciplineText)
+        {
+            if (Enum.TryParse<Enums.GHDDiscipline>(disciplineText, true, out var parsed) && parsed != Enums.GHDDiscipline.None)
+                return parsed;
+            var mapped = ExcelHelpers.GetAECDisciplineFromString(disciplineText);
+            if (mapped != Enums.GHDDiscipline.None)
+                return mapped;
+            BL.Logger?.Warn($"Could not map GHD_Discipline '{disciplineText}' to a known GHDDiscipline enum; using AR for checks while keeping '{disciplineText}' as sheet name.");
+            return Enums.GHDDiscipline.AR;
+        }
+
         public static List<Element> GetTargetElements(
           Document doc,
           object targetCategory,
@@ -226,6 +337,12 @@ namespace GHD_APS_RevitTemplateAutomation
         public string LogKey { get; set; } = string.Empty;
         [JsonProperty(PropertyName = "contentFiles", Required = Required.Default)]
         public List<ContentFileEntry> ContentFiles { get; set; } = new();
+        [JsonProperty(PropertyName = "projectName", Required = Required.Default)]
+        public string ProjectName { get; set; } = string.Empty;
+        [JsonProperty(PropertyName = "projectNumber", Required = Required.Default)]
+        public string ProjectNumber { get; set; } = string.Empty;
+        [JsonProperty(PropertyName = "models", Required = Required.Default)]
+        public List<ModelEntry> Models { get; set; } = new();
 
         static public InputParams Parse(string jsonPath)
         {
@@ -243,6 +360,18 @@ namespace GHD_APS_RevitTemplateAutomation
                 return null;
             }
         }
+    }
+
+    internal sealed class ModelEntry
+    {
+        [JsonProperty(PropertyName = "fileName")]
+        public string FileName { get; set; } = string.Empty;
+
+        [JsonProperty(PropertyName = "projectGuid")]
+        public Guid ProjectGuid { get; set; }
+
+        [JsonProperty(PropertyName = "modelGuid")]
+        public Guid ModelGuid { get; set; }
     }
 
     internal sealed class ContentFileEntry

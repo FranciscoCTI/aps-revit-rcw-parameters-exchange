@@ -29,7 +29,7 @@ $(document).ready(function () {
     });
 
     $('#startWorkitem').click(startWorkitem);
-    $('#cancelBtn').click(async function () {
+    $('#cancelBtn').click(async function () { batchCancelled = true;
         if (workingItem != null) {
             try {
                 await cancelWorkitem(workingItem);
@@ -62,6 +62,8 @@ var workingItem = null;
 var pollTimer = null;
 var lastPolledStatus = null;
 var activeLogKey = null;
+var batchCancelled = false;
+var currentWorkitemDeferred = null;
 var inputExcel = null;
 var exporting = true;
 var _fileInputForm = null;
@@ -75,6 +77,11 @@ socketio.on('Workitem-Log', (data) => {
   if (!data || !data.line) return;
   if (!activeLogKey || !data.logKey || data.logKey === activeLogKey) {
     appendDaLog('[LIVE] ' + data.line);
+    if (data.line.includes('Found GHD_Discipline=')) {
+      showDisciplineAlert(true, data.line);
+    } else if (data.line.includes("global parameter 'GHD_Discipline' not found") || data.line.includes("No models had a valid 'GHD_Discipline'")) {
+      showDisciplineAlert(false, data.line);
+    }
   }
 });
 socketio.on(SOCKET_TOPIC_WORKITEM, (data) => {
@@ -93,7 +100,7 @@ socketio.on(SOCKET_TOPIC_WORKITEM, (data) => {
         console.log('Workitem finished:', data);
         stopWorkitemPolling();
         activeLogKey = null;
-        workingItem = null;
+        workingItem = null; if (currentWorkitemDeferred) { const def = currentWorkitemDeferred; currentWorkitemDeferred = null; def.resolve(status); }
     }
     if (status === 'completed' && sourceNode != null) {
         console.log('Parameters are handled');
@@ -119,6 +126,13 @@ async function startWorkitem() {
 
     sourceNode = instanceTree.get_selected(true)[0];
     // use == here because sourceNode may be undefined or null
+    const isHubNode = sourceNode != null && (sourceNode.type === 'bim360Hubs' || (typeof sourceNode.id === 'string' && sourceNode.id.includes('/hubs/') && !sourceNode.id.includes('/projects/')));
+    if (!isHubNode) {
+        alert('Please select a Hub from the tree.');
+        return;
+    }
+    await runHubExtraction(sourceNode);
+    return;
     if (sourceNode == null || sourceNode.type !== 'versions') {
         alert('Can not get the selected file, please make sure you select a version as input');
         return;
@@ -368,7 +382,8 @@ function startWorkitemPolling(workitemId) {
                         if (res.reportLog) {
                             appendDaLog('--- Design Automation Report (via polling) ---\n' + res.reportLog);
                         }
-                        workingItem = null;
+                        workingItem = null; const mapped = st === 'success' ? 'completed' : (st === 'cancelled' ? 'cancelled' : 'failed'); updateStatus(mapped); if (currentWorkitemDeferred) { const def = currentWorkitemDeferred; currentWorkitemDeferred = null; def.resolve(mapped); }
+                        return;
                         updateStatus(st === 'success' ? 'completed' : (st === 'cancelled' ? 'cancelled' : 'failed'));
                     }
                 }, 4000);
@@ -445,4 +460,134 @@ function setProgress(percent, progressbarId) {
     } else {
         progressBar.parentElement.className = "progress progress-striped active"
     }
+}
+
+
+async function runHubExtraction(hubNode) {
+    const hubStartTime = Date.now();
+    batchCancelled = false;
+    $('#disciplineAlert').hide().removeClass('alert alert-success alert-danger').text('');
+    $('#daLogPanel').text('');
+    const hubParts = (hubNode.id || '').split('/');
+    const hubId = decodeURIComponent(hubParts[hubParts.length - 1] || '');
+    appendDaLog('Discovering projects in Hub: ' + (hubNode.text || hubId) + '...');
+    updateStatus('started');
+
+    const discoveryLogKey = 'disc_' + Date.now().toString(36);
+    activeLogKey = discoveryLogKey;
+    let discovery;
+    try {
+        discovery = await $.getJSON('/api/aps/da4revit/v1/hub/projects', { hubId, logKey: discoveryLogKey });
+    } catch (err) {
+        activeLogKey = null;
+        appendDaLog('ERROR discovering hub projects: ' + (err?.responseText || err?.statusText || JSON.stringify(err)));
+        updateStatus('failed');
+        return;
+    }
+
+    const projects = discovery?.projects || [];
+    appendDaLog('Found ' + projects.length + ' project(s) in hub.');
+
+    const runnable = [];
+    for (const p of projects) {
+        if (p.skipReason || !p.dataFolderId || !p.models || p.models.length === 0) {
+            appendDaLog('SKIP [' + p.projectName + ']: ' + (p.skipReason || 'No runnable models'));
+        } else {
+            appendDaLog('READY [' + p.projectName + ']: ' + p.models.length + ' .rvt model(s), ' + (p.contentFiles?.length || 0) + ' Content Excel file(s)');
+            runnable.push(p);
+        }
+    }
+
+    if (runnable.length === 0) {
+        appendDaLog('No runnable projects found in this hub.');
+        updateStatus('failed');
+        return;
+    }
+
+    let anyFailed = false;
+    for (let i = 0; i < runnable.length; i++) {
+        if (batchCancelled) {
+            appendDaLog('Batch cancelled by user.');
+            updateStatus('cancelled');
+            return;
+        }
+        const proj = runnable[i];
+        appendDaLog('\n=== [' + (i + 1) + '/' + runnable.length + '] Running project: ' + proj.projectName + ' ===');
+        try {
+            currentWorkitemDeferred = $.Deferred();
+            const res = await $.ajax({
+                url: '/api/aps/da4revit/v1/revit/project-excel',
+                type: 'POST',
+                contentType: 'application/json',
+                dataType: 'json',
+                data: JSON.stringify(proj)
+            });
+            activeLogKey = res.logKey || null;
+            workingItem = res.workItemId;
+            appendDaLog('WorkItem submitted: ' + res.workItemId + ' (' + res.workItemStatus + ') for ' + res.modelCount + ' model(s)');
+            updateStatus(res.workItemStatus);
+            startWorkitemPolling(workingItem);
+            const finalStatus = await currentWorkitemDeferred.promise();
+            if (finalStatus !== 'completed') anyFailed = true;
+        } catch (err) {
+            anyFailed = true;
+            currentWorkitemDeferred = null;
+            appendDaLog('ERROR on project ' + proj.projectName + ': ' + (err?.responseText || err?.statusText || JSON.stringify(err)));
+        }
+    }
+
+    appendDaLog('\n=== Hub extraction finished (Total time: ' + formatElapsed(Date.now() - hubStartTime) + ') ===');
+    updateStatus(anyFailed ? 'failed' : 'completed');
+}
+
+function formatElapsed(ms) {
+    const totalSecs = Math.floor(ms / 1000);
+    const hrs = Math.floor(totalSecs / 3600);
+    const mins = Math.floor((totalSecs % 3600) / 60);
+    const secs = totalSecs % 60;
+    return hrs > 0 ? `${hrs}h ${mins}m ${secs}s` : `${mins}m ${secs}s`;
+}
+
+
+var disciplineAlertTimer = null;
+
+function showDisciplineAlert(isPositive, message) {
+    const el = $('#disciplineAlert');
+    if (el.length) {
+        if (disciplineAlertTimer) {
+            clearTimeout(disciplineAlertTimer);
+            disciplineAlertTimer = null;
+        }
+        el.stop(true, true)
+            .removeClass('alert-success alert-danger')
+            .addClass('alert ' + (isPositive ? 'alert-success' : 'alert-danger'))
+            .text((isPositive ? '[OK] ' : '[MISSING] ') + message)
+            .show();
+        disciplineAlertTimer = setTimeout(() => {
+            el.fadeOut(300);
+            disciplineAlertTimer = null;
+        }, 5000);
+    }
+    playAlertTone(isPositive);
+}
+
+function playAlertTone(isPositive) {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const freqs = isPositive ? [523.25, 659.25] : [329.63, 246.94];
+        freqs.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = isPositive ? 'sine' : 'triangle';
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.12, ctx.currentTime + idx * 0.14);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.18);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + idx * 0.14);
+            osc.stop(ctx.currentTime + idx * 0.14 + 0.19);
+        });
+    } catch (e) { }
 }

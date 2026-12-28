@@ -235,6 +235,8 @@ function exportExcel( inputJson, outputExlUrl, signedS3Info, access_token_3Legge
                     workitemId: resp.id,
                     signedS3Info: signedS3Info,
                     access_token_3Legged: access_token_3Legged,
+                    projectId: inputJson?.projectId || null,
+                    dataFolderId: inputJson?.dataFolderId || null,
                     itemUrl: inputJson?.itemUrl || null,
                     projectName: inputJson?.projectName || null,
                     access_token_2Legged: access_token_2Legged
