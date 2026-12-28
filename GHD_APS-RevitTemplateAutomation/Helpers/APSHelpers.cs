@@ -30,61 +30,8 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
     {
         public static bool CreateExcel(Application rvtApp, Document doc, bool includeFireRating, bool includeComments, Action<string>? log = null, IReadOnlyList<(string FileName, string Url)>? contentFiles = null)
         {
-            BL.Logger?.Debug("Step-11: Initialize export process");
-
-            BL.CurrentDoc = doc;
-            BL.GetUnitSystem();
-
-            BL.DisciplinesToUse = [Enums.GHDDiscipline.AR];
-
-            BL.Logger?.Debug("Step-12: Create Excel workbook.");
             using var book = new XLWorkbook();
-            if (null == book)
-            {
-                throw new InvalidOperationException("Could not create XmlBook.");
-            }
-
-            BL.Logger?.Debug("Step-13: Create Excel sheet and write demo data.");
-           
-            #region GHD APS Revit Template Automation
-            
-            BL.Logger?.Debug("Step-14: Initialize BackGroundLayer properties.");
-
-            BL.CurrentDoc = doc;
-            BL.CurrentPBIData = new PowerBIData();
-            BL.CurrentCheckResults = new CheckResults();
-            BL.CheckAnalizer = new CheckAnalizer();
-            
-            BL.Logger?.Debug("Step-15: Prepare export file name.");
-            string safeFileNumber = BL.CurrentPBIData.LocalProjectNumber.Replace("%", "pct");
-            string exportingFileName ="GHD_PBI_DataFor_" + safeFileNumber + ".xlsx";
-
-            BL.Logger?.Debug("Exporting file name is: " + exportingFileName);
-            BL.CurrentPBIData.FileName = exportingFileName;
-
-            ResolveContentExcelFiles(contentFiles, safeFileNumber);
-
-            //Add values to the excel...
-            BL.Logger?.Debug("Step-16: Creating root HierarchyNode");
-            HierarchyNode rootNode = new HierarchyNode("Root");
-
-            if (null == rootNode) {
-                BL.Logger?.Error("The rootNode is null");
-                return false;
-            }
-
-            BL.Logger?.Debug("Step-17: Setting up the hierarchy node structure");
-            NodeCreator.SetNodeStructure(rootNode);
-
-            BL.Logger?.Debug("Step-18: Resolving the nodes");
-            rootNode.Resolve();
-
-            BL.CurrentPBIData.GetPagePointStore(BL.DisciplinesToUse.First());
-
-            SetProjectInfoToExcel(book, rootNode, BL.DisciplinesToUse.First().ToString());
-
-            #endregion
-            
+            AppendModelToWorkbook(book, doc, Enums.GHDDiscipline.AR.ToString(), Enums.GHDDiscipline.AR, contentFiles, out string exportingFileName);
             BL.Logger?.Debug("Step-21: Saving Excel to: " + exportingFileName);
             book.SaveAs(exportingFileName);
             if (!string.Equals(exportingFileName, "result.xls", StringComparison.OrdinalIgnoreCase))
@@ -93,6 +40,57 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             }
             BL.Logger?.Debug("Step-22: Excel file saved.");
             return true;
+        }
+
+        internal static void AppendModelToWorkbook(
+            XLWorkbook book,
+            Document doc,
+            string sheetNameInput,
+            Enums.GHDDiscipline discipline,
+            IReadOnlyList<(string FileName, string Url)>? contentFiles,
+            out string exportingFileName)
+        {
+            BL.Logger?.Debug("Step-11: Initialize export process");
+
+            BL.CurrentDoc = doc;
+            BL.GetUnitSystem();
+            BL.DisciplinesToUse = [discipline];
+
+            BL.Logger?.Debug("Step-14: Initialize BackGroundLayer properties.");
+            BL.CurrentPBIData = new PowerBIData();
+            BL.CurrentCheckResults = new CheckResults();
+            BL.CheckAnalizer = new CheckAnalizer();
+
+            BL.Logger?.Debug("Step-15: Prepare export file name.");
+            string safeFileNumber = BL.CurrentPBIData.LocalProjectNumber.Replace("%", "pct");
+            exportingFileName = "GHD_PBI_DataFor_" + safeFileNumber + ".xlsx";
+
+            BL.Logger?.Debug("Exporting file name is: " + exportingFileName);
+            BL.CurrentPBIData.FileName = exportingFileName;
+
+            ResolveContentExcelFiles(contentFiles, safeFileNumber);
+
+            BL.Logger?.Debug("Step-16: Creating root HierarchyNode");
+            HierarchyNode rootNode = new HierarchyNode("Root");
+            BL.Logger?.Debug("Step-17: Setting up the hierarchy node structure");
+            NodeCreator.SetNodeStructure(rootNode);
+
+            BL.Logger?.Debug("Step-18: Resolving the nodes");
+            rootNode.Resolve();
+
+            BL.CurrentPBIData.GetPagePointStore(BL.DisciplinesToUse.First());
+
+            string safeSheetName = SanitizeUniqueSheetName(book, sheetNameInput);
+            SetProjectInfoToExcel(book, rootNode, safeSheetName);
+        }
+
+        private static string SanitizeUniqueSheetName(XLWorkbook book, string rawName)
+        {
+            char[] invalid = ['\\', '/', '?', '*', '[', ']', ':'];
+            string cleaned = new string((rawName ?? "Sheet").Trim().Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+            if (string.IsNullOrWhiteSpace(cleaned)) cleaned = "Sheet";
+            if (cleaned.Length > 31) cleaned = cleaned.Substring(0, 31);
+            return cleaned;
         }
 
         private static void SetProjectInfoToExcel(XLWorkbook book, HierarchyNode rootNode, string discipline)
@@ -106,6 +104,8 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
 
             string sheetName = discipline;
 
+            var existingWs = book.Worksheets.FirstOrDefault(w => string.Equals(w.Name, sheetName, StringComparison.OrdinalIgnoreCase));
+            existingWs?.Delete();
             IXLWorksheet ws = book.Worksheets.Add(sheetName);
             
             #region Project identification
@@ -273,7 +273,6 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             row++;
             #endregion location Data
 
-            
             #region Warnings
             SetCell(ws, row, 0, "Warnings");
             row++;
@@ -296,7 +295,7 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
                         .FirstOrDefault()?.Key ?? string.Empty;
                     SetCell(ws, row, 1, "Warning");
                     SetCell(ws, row, 2, mess);
-                    BL.Logger.Debug("WR-" + mess);
+
                     SetCell(ws, row, 3, severity);
                     SetCell(ws, row, 4, failingElements);
                     SetCell(ws, row, 5, mainCat);
@@ -311,7 +310,6 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             row++;
             #endregion Warnings
 
-            
             #region Double Counting
             
             SetCell(ws, row, 0, "Double Counting Elements");
@@ -329,7 +327,6 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
 
             #endregion Double Counting
 
-            
             #region Views
             //Sheet views not on sheets
             SetCell(ws, row, 0, "ViewsNotOnSheets");
@@ -751,7 +748,6 @@ namespace GHD_APS_RevitTemplateAutomation.Helpers
             }
             row++;
             #endregion Fill Patterns and Regions
-
 
             #region Groups
             BL.Logger.Debug("DEBUG-Groups");
