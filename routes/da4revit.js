@@ -668,98 +668,28 @@ router.get('/da4revit/v1/hub/projects', async (req, res) => {
             nextUrl = projJson?.links?.next?.href || null;
         }
 
-        const projects = [];
-        for (let idx = 0; idx < rawProjects.length; idx++) {
-            const proj = rawProjects[idx];
-            const projectId = proj.id;
-            const projectName = proj.attributes?.name || projectId;
-            emitDiscoveryLog(`Analyzing project [${idx + 1}/${rawProjects.length}]: ${projectName}`);
-            const projMatch = /^([^\s-]+)/.exec(projectName.trim());
-            const projectNumber = projMatch ? projMatch[1] : projectName.trim();
+        const projects = new Array(rawProjects.length);
+        const DISCOVERY_CONCURRENCY = Math.min(5, Math.max(1, rawProjects.length));
+        let nextProjIdx = 0;
 
-            const entry = {
-                projectId,
-                projectName,
-                projectNumber,
-                dataFolderId: null,
-                contentFiles: [],
-                models: [],
-                skipReason: null
-            };
-
-            try {
-                const topRes = await fetch(`https://developer.api.autodesk.com/project/v1/hubs/${encodeURIComponent(hubId)}/projects/${encodeURIComponent(projectId)}/topFolders`, { headers });
-                if (!topRes.ok) {
-                    entry.skipReason = `Cannot access top folders (${topRes.status})`;
-                    projects.push(entry);
-                    continue;
-                }
-                const topFolders = (await topRes.json())?.data || [];
-                const projectFilesFolder =
-                    topFolders.find(f => (f.attributes?.displayName || f.attributes?.name || '').toLowerCase() === 'project files') ||
-                    topFolders[0];
-                if (!projectFilesFolder) {
-                    entry.skipReason = 'Project Files folder not found';
-                    projects.push(entry);
-                    continue;
-                }
-
-                const modelHealthFolder = await findSubfolderByPath(projectId, projectFilesFolder.id, [['00 Standards', '00-Standards', 'Standards'], 'ModelHealth'], headers);
-                if (!modelHealthFolder) {
-                    entry.skipReason = 'Project Files/(00 Standards | 00-Standards)/ModelHealth folder not found';
-                    projects.push(entry);
-                    continue;
-                }
-
-                const contentFolder = await findSubfolderByPath(projectId, modelHealthFolder.id, ['Content'], headers);
-                if (!contentFolder) {
-                    entry.skipReason = 'Project Files/Standards/ModelHealth/Content folder not found';
-                    projects.push(entry);
-                    continue;
-                }
-
-                const dataFolder = await findSubfolderByPath(projectId, modelHealthFolder.id, ['Data'], headers);
-                if (!dataFolder) {
-                    entry.skipReason = 'Project Files/Standards/ModelHealth/Data folder not found';
-                    projects.push(entry);
-                    continue;
-                }
-                entry.dataFolderId = dataFolder.id;
-
-                entry.contentFiles = await fetchContentExcelFilesFromFolder(
-                    projectId,
-                    contentFolder.id,
-                    projectNumber,
+        async function runDiscoveryWorker() {
+            while (true) {
+                const idx = nextProjIdx++;
+                if (idx >= rawProjects.length) break;
+                projects[idx] = await inspectProjectForHub(
+                    hubId,
+                    rawProjects[idx],
+                    idx,
+                    rawProjects.length,
+                    headers,
                     req.oauth_client,
-                    req.oauth_token
+                    req.oauth_token,
+                    emitDiscoveryLog
                 );
-
-                const targetFolders = await findDesignOrWipFolders(projectId, projectFilesFolder.id, headers);
-                if (targetFolders.length === 0) {
-                    entry.skipReason = 'Neither "01 Design" nor "WIP" folder found under Project Files';
-                    projects.push(entry);
-                    continue;
-                }
-
-                const seenModelIds = new Set();
-                for (const tf of targetFolders) {
-                    const foundModels = await collectRvtModelsRecursively(projectId, tf.id, headers);
-                    for (const m of foundModels) {
-                        if (!seenModelIds.has(m.itemId)) {
-                            seenModelIds.add(m.itemId);
-                            entry.models.push(m);
-                        }
-                    }
-                }
-
-                if (entry.models.length === 0) {
-                    entry.skipReason = 'No Revit Cloud Models (.rvt) found in 01 Design / WIP';
-                }
-            } catch (projErr) {
-                entry.skipReason = `Error inspecting project: ${projErr.message || projErr}`;
             }
-            projects.push(entry);
         }
+
+        await Promise.all(Array.from({ length: DISCOVERY_CONCURRENCY }, () => runDiscoveryWorker()));
 
         res.json({ hubId, projects });
     } catch (err) {
@@ -788,14 +718,17 @@ router.post('/da4revit/v1/revit/project-excel', async (req, res) => {
 
     try {
         const objectApi = new ObjectsApi();
-        const response = await objectApi.getS3UploadURL(bucketKey, Temp_Output_File_Name, { minutesExpiration: 60 }, oauth_client, oauth_token);
+        // logKey initialized above
+        const logKey = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        const tempOutputKey = `RevitParams_${logKey}.xls`;
+        const response = await objectApi.getS3UploadURL(bucketKey, tempOutputKey, { minutesExpiration: 60 }, oauth_client, oauth_token);
         const signedS3Info = {
             BucketKey: bucketKey,
-            ObjectKey: Temp_Output_File_Name,
+            ObjectKey: tempOutputKey,
             UploadKey: response.body.uploadKey
         };
 
-        const logKey = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        // logKey initialized above
         const inputJson = {
             Export: true,
             IncludeFireRating: true,
@@ -871,15 +804,101 @@ async function findSubfolderByPath(projectId, rootFolderId, segments, headers) {
     return current;
 }
 
+async function inspectProjectForHub(hubId, proj, idx, total, headers, oauthClient, oauthToken, emitDiscoveryLog) {
+    const projectId = proj.id;
+    const projectName = proj.attributes?.name || projectId;
+    emitDiscoveryLog(`Analyzing project [${idx + 1}/${total}]: ${projectName}`);
+    const projMatch = /^([^\s-]+)/.exec(projectName.trim());
+    const projectNumber = projMatch ? projMatch[1] : projectName.trim();
+
+    const entry = {
+        projectId,
+        projectName,
+        projectNumber,
+        dataFolderId: null,
+        contentFiles: [],
+        models: [],
+        skipReason: null
+    };
+
+    try {
+        const topRes = await fetch(`https://developer.api.autodesk.com/project/v1/hubs/${encodeURIComponent(hubId)}/projects/${encodeURIComponent(projectId)}/topFolders`, { headers });
+        if (!topRes.ok) {
+            entry.skipReason = `Cannot access top folders (${topRes.status})`;
+            return entry;
+        }
+        const topFolders = (await topRes.json())?.data || [];
+        const projectFilesFolder =
+            topFolders.find(f => ['project files', 'archivos de proyecto'].includes((f.attributes?.displayName || f.attributes?.name || '').trim().toLowerCase())) ||
+            topFolders[0];
+        if (!projectFilesFolder) {
+            entry.skipReason = 'Project Files folder not found';
+            return entry;
+        }
+
+        const modelHealthFolder = await findSubfolderByPath(projectId, projectFilesFolder.id, [['00 Standards', '00-Standards', 'Standards'], 'ModelHealth'], headers);
+        if (!modelHealthFolder) {
+            entry.skipReason = 'Project Files/(00 Standards | 00-Standards)/ModelHealth folder not found';
+            return entry;
+        }
+
+        const [contentFolder, dataFolder] = await Promise.all([
+            findSubfolderByPath(projectId, modelHealthFolder.id, ['Content'], headers),
+            findSubfolderByPath(projectId, modelHealthFolder.id, ['Data'], headers)
+        ]);
+        if (!contentFolder) {
+            entry.skipReason = 'Project Files/Standards/ModelHealth/Content folder not found';
+            return entry;
+        }
+        if (!dataFolder) {
+            entry.skipReason = 'Project Files/Standards/ModelHealth/Data folder not found';
+            return entry;
+        }
+        entry.dataFolderId = dataFolder.id;
+
+        const [contentFiles, targetFolders] = await Promise.all([
+            fetchContentExcelFilesFromFolder(projectId, contentFolder.id, projectNumber, oauthClient, oauthToken),
+            findDesignOrWipFolders(projectId, projectFilesFolder.id, headers)
+        ]);
+        entry.contentFiles = contentFiles;
+
+        if (targetFolders.length === 0) {
+            entry.skipReason = 'Neither "01 Design" nor "WIP" folder found under Project Files';
+            return entry;
+        }
+
+        const folderModelsList = await Promise.all(
+            targetFolders.map(tf => collectRvtModelsRecursively(projectId, tf.id, headers))
+        );
+        const seenModelIds = new Set();
+        for (const foundModels of folderModelsList) {
+            for (const m of foundModels) {
+                if (!seenModelIds.has(m.itemId)) {
+                    seenModelIds.add(m.itemId);
+                    entry.models.push(m);
+                }
+            }
+        }
+
+        if (entry.models.length === 0) {
+            entry.skipReason = 'No Revit Cloud Models (.rvt) found in 01 Design / WIP';
+        }
+    } catch (projErr) {
+        entry.skipReason = `Error inspecting project: ${projErr.message || projErr}`;
+    }
+    return entry;
+}
+
 async function findDesignOrWipFolders(projectId, projectFilesFolderId, headers) {
     const matches = [];
-    const targetNames = new Set(['01 design', 'wip']);
     const queue = [projectFilesFolderId];
     let depth = 0;
     while (queue.length > 0 && depth < 3) {
         const nextQueue = [];
-        for (const fid of queue) {
-            const children = await getFolderContentsList(projectId, fid, headers);
+        const levelContents = await Promise.all(
+            queue.map(fid => getFolderContentsList(projectId, fid, headers))
+        );
+        for (const children of levelContents) {
             for (const child of children) {
                 if (child.type !== 'folders') continue;
                 const name = (child.attributes?.displayName || child.attributes?.name || '').trim().toLowerCase();
@@ -899,28 +918,38 @@ async function findDesignOrWipFolders(projectId, projectFilesFolderId, headers) 
 }
 
 async function collectRvtModelsRecursively(projectId, folderId, headers) {
-    const models = [];
     const contents = await getFolderContentsList(projectId, folderId, headers);
-    for (const entry of contents) {
-        if (entry.type === 'folders') {
-            const subModels = await collectRvtModelsRecursively(projectId, entry.id, headers);
-            models.push(...subModels);
-        } else if (entry.type === 'items') {
+    const subfolders = contents.filter(e => e.type === 'folders');
+    const rvtItems = contents.filter(e => {
+        if (e.type !== 'items') return false;
+        const name = e.attributes?.displayName || e.attributes?.name || '';
+        return name.toLowerCase().endsWith('.rvt');
+    });
+
+    const [subResults, itemResults] = await Promise.all([
+        Promise.all(subfolders.map(sf => collectRvtModelsRecursively(projectId, sf.id, headers))),
+        Promise.all(rvtItems.map(async (entry) => {
             const name = entry.attributes?.displayName || entry.attributes?.name || '';
-            if (!name.toLowerCase().endsWith('.rvt')) continue;
             const tipRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(entry.id)}/tip`, { headers });
-            if (!tipRes.ok) continue;
+            if (!tipRes.ok) return null;
             const tipData = (await tipRes.json())?.data;
             const extData = tipData?.attributes?.extension?.data;
             if (extData?.projectGuid && extData?.modelGuid) {
-                models.push({
+                return {
                     itemId: entry.id,
                     fileName: name,
                     projectGuid: extData.projectGuid,
                     modelGuid: extData.modelGuid
-                });
+                };
             }
-        }
+            return null;
+        }))
+    ]);
+
+    const models = [];
+    for (const sub of subResults) models.push(...sub);
+    for (const item of itemResults) {
+        if (item) models.push(item);
     }
     return models;
 }
@@ -940,21 +969,20 @@ async function fetchContentExcelFilesFromFolder(projectId, contentFolderId, proj
     });
 
     const objectApi = new ObjectsApi();
-    const results = [];
-    for (const item of excelItems) {
+    const resolved = await Promise.all(excelItems.map(async (item) => {
         const tipRes = await fetch(`https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(item.id)}/tip`, { headers });
-        if (!tipRes.ok) continue;
+        if (!tipRes.ok) return null;
         const storageId = (await tipRes.json())?.data?.relationships?.storage?.data?.id;
         const match = /^urn:adsk\.objects:os\.object:([^/]+)\/(.+)$/.exec(storageId || '');
-        if (!match) continue;
+        if (!match) return null;
         const [, bucketKey, objectKey] = match;
         const dlRes = await objectApi.getS3DownloadURL(bucketKey, objectKey, { minutesExpiration: 60 }, oauthClient, token3Legged);
-        results.push({
+        return {
             fileName: item.attributes.displayName,
             url: dlRes.body.url
-        });
-    }
-    return results;
+        };
+    }));
+    return resolved.filter(Boolean);
 }
 
 module.exports = router;

@@ -22,24 +22,20 @@ $(document).ready(function () {
         var checkValue = $('input:radio[name="exportOrImport"]:checked').val();
         if (checkValue === 'import') {
             $('#importSharedParameters').show();
-
         } else {
             $('#importSharedParameters').hide();
         }
     });
 
     $('#startWorkitem').click(startWorkitem);
-    $('#cancelBtn').click(async function () { batchCancelled = true;
-        if (workingItem != null) {
-            try {
-                await cancelWorkitem(workingItem);
-                console.log('The job is cancelled');
-            } catch (err) {
-                console.log('Failed to cancel the job');
-            }
+    $('#cancelBtn').click(async function () {
+        batchCancelled = true;
+        if (activeWorkitems.size > 0) {
+            const entries = Array.from(activeWorkitems.values());
+            await Promise.allSettled(entries.map(e => cancelWorkitem(e.workitemId).catch(() => {})));
+            console.log('Cancellation requested for active WorkItems');
         }
     });
-
 
     $('#inputFile').change(function () {
         _fileInputForm = this;
@@ -57,65 +53,70 @@ $(document).ready(function () {
     });
 });
 
+const MAX_CONCURRENT_WORKITEMS = 4;
+const activeWorkitems = new Map();
 var sourceNode = null;
-var workingItem = null;
-var pollTimer = null;
-var lastPolledStatus = null;
-var activeLogKey = null;
-var batchCancelled = false;
-var currentWorkitemDeferred = null;
+var activeDiscoveryLogKey = null;
 var inputExcel = null;
 var exporting = true;
 var _fileInputForm = null;
-
+var batchCancelled = false;
+var disciplineAlertTimer = null;
 
 const SOCKET_TOPIC_WORKITEM = 'Workitem-Notification';
-// const BUCKET_KEY = 'revitiosamplebyzhong';
 
 socketio = io();
 socketio.on('Workitem-Log', (data) => {
-  if (!data || !data.line) return;
-  if (!activeLogKey || !data.logKey || data.logKey === activeLogKey) {
-    appendDaLog('[LIVE] ' + data.line);
-    if (data.line.includes('Found GHD_Discipline=')) {
-      showDisciplineAlert(true, data.line);
-    } else if (data.line.includes("global parameter 'GHD_Discipline' not found") || data.line.includes("No models had a valid 'GHD_Discipline'")) {
-      showDisciplineAlert(false, data.line);
-    }
-  }
-});
-socketio.on(SOCKET_TOPIC_WORKITEM, (data) => {
-    if (workingItem === null || data.WorkitemId !== workingItem)
-        return;
-
-    const status = data.Status.toLowerCase();
-    appendDaLog('WorkItem status: ' + data.Status);
-    if (data.ReportLog) {
-        appendDaLog('--- Design Automation Report ---\n' + data.ReportLog);
-    }
-    updateStatus(status, data.ExtraInfo);
-
-    // enable the create button and refresh the hubs when completed/failed/cancelled
-    if (status === 'completed' || status === 'failed' || status === 'cancelled') {
-        console.log('Workitem finished:', data);
-        stopWorkitemPolling();
-        activeLogKey = null;
-        workingItem = null; if (currentWorkitemDeferred) { const def = currentWorkitemDeferred; currentWorkitemDeferred = null; def.resolve(status); }
-    }
-    if (status === 'completed' && sourceNode != null) {
-        console.log('Parameters are handled');
-        console.log(data);
-        if (!exporting) {
-            let instance = $('#sourceHubs').jstree(true);
-            parentNode = instance.get_parent(sourceNode);
-            instance.refresh_node(parentNode);
+    if (!data || !data.line) return;
+    let matchedEntry = null;
+    for (const entry of activeWorkitems.values()) {
+        if (entry.logKey && data.logKey === entry.logKey) {
+            matchedEntry = entry;
+            break;
         }
-        sourceNode = null;
     }
-})
+    const isDiscovery = activeDiscoveryLogKey && data.logKey === activeDiscoveryLogKey;
+    if (!matchedEntry && !isDiscovery) return;
 
+    const prefix = matchedEntry ? '[LIVE][' + matchedEntry.projectName + '] ' : '[LIVE] ';
+    appendDaLog(prefix + data.line);
 
+    if (data.line.includes('Found GHD_Discipline=')) {
+        showDisciplineAlert(true, (matchedEntry ? '[' + matchedEntry.projectName + '] ' : '') + data.line);
+    } else if (data.line.includes("global parameter 'GHD_Discipline' not found") || data.line.includes("No models had a valid 'GHD_Discipline'")) {
+        showDisciplineAlert(false, (matchedEntry ? '[' + matchedEntry.projectName + '] ' : '') + data.line);
+    }
+});
 
+socketio.on(SOCKET_TOPIC_WORKITEM, (data) => {
+    const entry = activeWorkitems.get(data.WorkitemId);
+    if (!entry) return;
+
+    const status = (data.Status || '').toLowerCase();
+    appendDaLog('[' + entry.projectName + '] WorkItem status: ' + data.Status);
+    if (data.ReportLog) {
+        appendDaLog('--- [' + entry.projectName + '] Design Automation Report ---\n' + data.ReportLog);
+    }
+
+    if (status === 'completed' || status === 'failed' || status === 'cancelled') {
+        finishActiveWorkitem(entry, status);
+    }
+});
+
+function finishActiveWorkitem(entry, finalStatus) {
+    if (entry.settled) return;
+    entry.settled = true;
+    if (entry.pollTimer) {
+        clearInterval(entry.pollTimer);
+        entry.pollTimer = null;
+    }
+    activeWorkitems.delete(entry.workitemId);
+    if (entry.deferred) {
+        const def = entry.deferred;
+        entry.deferred = null;
+        def.resolve(finalStatus);
+    }
+}
 
 async function startWorkitem() {
     const instanceTree = $('#sourceHubs').jstree(true);
@@ -125,175 +126,13 @@ async function startWorkitem() {
     }
 
     sourceNode = instanceTree.get_selected(true)[0];
-    // use == here because sourceNode may be undefined or null
     const isHubNode = sourceNode != null && (sourceNode.type === 'bim360Hubs' || (typeof sourceNode.id === 'string' && sourceNode.id.includes('/hubs/') && !sourceNode.id.includes('/projects/')));
     if (!isHubNode) {
         alert('Please select a Hub from the tree.');
         return;
     }
     await runHubExtraction(sourceNode);
-    return;
-    if (sourceNode == null || sourceNode.type !== 'versions') {
-        alert('Can not get the selected file, please make sure you select a version as input');
-        return;
-    }
-
-    const fileName = instanceTree.get_text(sourceNode.parent);
-    const fileNameParams = fileName.split('.');
-    if (fileNameParams[fileNameParams.length - 1].toLowerCase() !== "rvt") {
-        alert('please select Revit project and try again');
-        return;
-    }
-
-    if (sourceNode.original.revitCloudId == null) {
-        alert('Can not get the revit cloud guid from the version');
-        return;
-    }
-
-    exporting = true;
-    const includeFireRating = true;
-    const includeComments = true;
-
-    if (!includeFireRating && !includeComments) {
-        alert('Please at least select one parameter you want to Export|Import');
-        return;
-    }
-
-    const cloudParams = sourceNode.original.revitCloudId.split('|');
-    const inputJson = {
-        Export: exporting,
-        IncludeFireRating: includeFireRating,
-        IncludeComments: includeComments,
-        Region: "CAN",
-        ProjectGuid: cloudParams[0],
-        ModelGuid: cloudParams[1]
-    };
-
-    try {
-        let res = null;
-        if (exporting) {
-            $('#daLogPanel').text('');
-            appendDaLog('Starting WorkItem for: ' + fileName);
-            updateStatus('started');
-            const projectNode = (sourceNode.parents || []).map(id => instanceTree.get_node(id)).find(n => n && (n.type === 'bim360projects' || n.type === 'a360projects' || n.type === 'projects'));
-            const projectName = projectNode ? projectNode.text : fileName.replace(/\.rvt$/i, '');
-            res = await exportExcel({ ...inputJson, itemUrl: sourceNode.parent, projectName });
-            activeLogKey = res.logKey || null;
-            console.log('The parameters are exported');
-            appendDaLog('WorkItem submitted: ' + res.workItemId + ' (' + res.workItemStatus + ')');
-            if (res.contentFiles && res.contentFiles.length > 0) {
-                appendDaLog('Content folder files found: ' + res.contentFiles.join(', '));
-            } else {
-                appendDaLog('No matching MET/IMP Excel files found in Content folder.');
-            }
-        }
-        else {
-            if (_fileInputForm == null || _fileInputForm.files.length === 0) {
-                alert('Please select input Excel first');
-                return;
-            }
-            $('#daLogPanel').text('');
-            appendDaLog('Starting WorkItem for: ' + fileName);
-            updateStatus('started');
-            var file = _fileInputForm.files[0];
-            const storageUrl = await uploadExcel(file);
-            console.log(storageUrl);
-            res = await importExcel(storageUrl, inputJson, sourceNode.parent, fileName);
-            console.log('The parameters are imported');
-        }
-        console.log(res);
-        workingItem = res.workItemId;
-        updateStatus(res.workItemStatus);
-        startWorkitemPolling(workingItem);
-    } catch (err) {
-        console.log('Failed to handle the parameters', err?.status, err?.responseText || err);
-        appendDaLog('ERROR: ' + (err?.responseText || err?.statusText || JSON.stringify(err)));
-        updateStatus('failed');
-    }
-
-    return;
 }
-
-async function uploadExcel(file) {
-    let def = $.Deferred();
-
-    if (file === null) {
-        def.reject('input file is null');
-        return def.promise();
-    }
-
-    var formData = new FormData();
-    formData.append('fileToUpload', file);
-
-    $.ajax({
-        url: '/api/aps/datamanagement/v1/oss/object',
-        data: formData,
-        processData: false,
-        contentType: false,
-        type: 'POST',
-        success: function (data) {
-            inputExcel = data;
-            console.log(data);
-            def.resolve(data);
-        },
-        error: function (err) {
-            def.reject(err);
-        }
-
-    });
-    return def.promise();
-}
-
-
-
-async function exportExcel(inputJson) {
-    let def = $.Deferred();
-
-    jQuery.get({
-        url: '/api/aps/da4revit/v1/revit/excel',
-        contentType: 'application/json', // The data type was sent
-        dataType: 'json', // The data type will be received
-        data: inputJson,
-        success: function (res) {
-            def.resolve(res);
-        },
-        error: function (err) {
-            def.reject(err);
-        }
-    });
-
-    return def.promise();
-}
-
-
-async function importExcel(inputExcel, inputJson, itemId, fileName) {
-    let def = $.Deferred();
-
-    jQuery.post({
-        url: '/api/aps/da4revit/v1/revit/excel',
-        contentType: 'application/json', // The data type was sent
-        dataType: 'json', // The data type will be received
-        data: JSON.stringify({
-            'InputExcUrl': inputExcel,
-            'ItemUrl': itemId,
-            'FileItemName': fileName,
-            'Data': inputJson
-        }),
-
-        success: function (res) {
-            def.resolve(res);
-        },
-        error: function (err) {
-            def.reject(err);
-        }
-    });
-
-    return def.promise();
-
-}
-
-
-
 
 function cancelWorkitem(workitemId) {
     let def = $.Deferred();
@@ -317,7 +156,6 @@ function cancelWorkitem(workitemId) {
     return def.promise();
 }
 
-
 function getWorkitemStatus(workitemId) {
     let def = $.Deferred();
 
@@ -333,63 +171,58 @@ function getWorkitemStatus(workitemId) {
             def.resolve(res);
         },
         error: function (err) {
-            console.log(err)
+            console.log(err);
             def.reject(err);
         }
     });
     return def.promise();
 }
 
+function startWorkitemPolling(entry) {
+    const workitemId = entry.workitemId;
+    entry.pollStartTime = Date.now();
+    entry.lastHeartbeatAt = entry.pollStartTime;
+    entry.lastPolledStatus = null;
 
-function stopWorkitemPolling() {
-    if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-    }
-    lastPolledStatus = null;
-}
-
-function startWorkitemPolling(workitemId) {
-    stopWorkitemPolling();
-    const pollStartTime = Date.now();
-    let lastHeartbeatAt = pollStartTime;
-    pollTimer = setInterval(async function () {
-        if (!workingItem || workingItem !== workitemId) {
-            stopWorkitemPolling();
-        activeLogKey = null;
+    entry.pollTimer = setInterval(async function () {
+        if (entry.settled || !activeWorkitems.has(workitemId)) {
+            if (entry.pollTimer) {
+                clearInterval(entry.pollTimer);
+                entry.pollTimer = null;
+            }
             return;
         }
         try {
             const res = await $.getJSON('/api/aps/da4revit/v1/revit/' + encodeURIComponent(workitemId));
             const st = (res.status || '').toLowerCase();
-            if (st && st !== lastPolledStatus) {
-                lastPolledStatus = st;
-                lastHeartbeatAt = Date.now();
-                appendDaLog('Polled APS status: ' + res.status);
-            } else if ((st === 'pending' || st === 'inprogress') && Date.now() - lastHeartbeatAt >= 30000) {
-                lastHeartbeatAt = Date.now();
-                const secs = Math.floor((lastHeartbeatAt - pollStartTime) / 1000);
+            if (st && st !== entry.lastPolledStatus) {
+                entry.lastPolledStatus = st;
+                entry.lastHeartbeatAt = Date.now();
+                appendDaLog('[' + entry.projectName + '] Polled APS status: ' + res.status);
+            } else if ((st === 'pending' || st === 'inprogress') && Date.now() - entry.lastHeartbeatAt >= 30000) {
+                entry.lastHeartbeatAt = Date.now();
+                const secs = Math.floor((entry.lastHeartbeatAt - entry.pollStartTime) / 1000);
                 const mins = Math.floor(secs / 60);
                 const rem = secs % 60;
-                appendDaLog(`Still running (${res.status})... ${mins}m ${rem}s elapsed`);
+                appendDaLog('[' + entry.projectName + '] Still running (' + res.status + ')... ' + mins + 'm ' + rem + 's elapsed');
             }
             if (st && st !== 'pending' && st !== 'inprogress') {
-                // Terminal status reached; give webhook a moment, otherwise surface report directly
-                stopWorkitemPolling();
-        activeLogKey = null;
+                if (entry.pollTimer) {
+                    clearInterval(entry.pollTimer);
+                    entry.pollTimer = null;
+                }
                 setTimeout(function () {
-                    if (workingItem === workitemId) {
+                    if (!entry.settled) {
                         if (res.reportLog) {
-                            appendDaLog('--- Design Automation Report (via polling) ---\n' + res.reportLog);
+                            appendDaLog('--- [' + entry.projectName + '] Design Automation Report (via polling) ---\n' + res.reportLog);
                         }
-                        workingItem = null; const mapped = st === 'success' ? 'completed' : (st === 'cancelled' ? 'cancelled' : 'failed'); updateStatus(mapped); if (currentWorkitemDeferred) { const def = currentWorkitemDeferred; currentWorkitemDeferred = null; def.resolve(mapped); }
-                        return;
-                        updateStatus(st === 'success' ? 'completed' : (st === 'cancelled' ? 'cancelled' : 'failed'));
+                        const mapped = st === 'success' ? 'completed' : (st === 'cancelled' ? 'cancelled' : 'failed');
+                        finishActiveWorkitem(entry, mapped);
                     }
                 }, 4000);
             }
         } catch (err) {
-            console.log('Polling error:', err);
+            console.log('Polling error for ' + entry.projectName + ':', err);
         }
     }, 10000);
 }
@@ -409,59 +242,47 @@ function updateStatus(status, extraInfo = '') {
     let cancelBtnElm = document.getElementById('cancelBtn');
     switch (status) {
         case "started":
-            setProgress(20, 'parametersUpdateProgressBar');
-            statusText.innerHTML = "<h4>Step " + (exporting ? "1/3" : "1/4") + ":  Uploading input parameters</h4>"
-            // Disable Create and Cancel button
+            setProgress(10, 'parametersUpdateProgressBar');
+            statusText.innerHTML = "<h4>Step 1/3: Discovering projects in Hub</h4>";
             upgradeBtnElm.disabled = true;
             cancelBtnElm.disabled = true;
             break;
         case "pending":
-            setProgress(40, 'parametersUpdateProgressBar');
-            statusText.innerHTML = "<h4>Step " + (exporting ? "2/3" : "2/4") + ": Running Design Automation</h4>"
+            setProgress(30, 'parametersUpdateProgressBar');
+            statusText.innerHTML = "<h4>Step 2/3: Running Design Automation" + (extraInfo ? ' (' + extraInfo + ')' : '') + "</h4>";
             upgradeBtnElm.disabled = true;
             cancelBtnElm.disabled = false;
-            break;
-        case "success":
-            setProgress(80, 'parametersUpdateProgressBar');
-            statusText.innerHTML = "<h4>Step 3/4: Publishing the latest Revit Cloud Model</h4>"
-            upgradeBtnElm.disabled = true;
-            cancelBtnElm.disabled = true;
             break;
         case "completed":
             setProgress(100, 'parametersUpdateProgressBar');
             statusText.innerHTML = "<h4>Step 3/3: Done, Check in Autodesk Docs</h4>";
-            // Enable Create and Cancel button
             upgradeBtnElm.disabled = false;
             cancelBtnElm.disabled = true;
             break;
         case "failed":
             setProgress(0, 'parametersUpdateProgressBar');
-            statusText.innerHTML = "<h4>Failed to process Excel</h4>"
-            // Enable Create and Cancel button
+            statusText.innerHTML = "<h4>Failed to process Excel</h4>";
             upgradeBtnElm.disabled = false;
             cancelBtnElm.disabled = true;
             break;
         case "cancelled":
             setProgress(0, 'parametersUpdateProgressBar');
-            statusText.innerHTML = "<h4>The operation is cancelled</h4>"
-            // Enable Create and Cancel button
+            statusText.innerHTML = "<h4>The operation is cancelled</h4>";
             upgradeBtnElm.disabled = false;
             cancelBtnElm.disabled = true;
             break;
     }
 }
 
-
 function setProgress(percent, progressbarId) {
     let progressBar = document.getElementById(progressbarId);
     progressBar.style = "width: " + percent + "%;";
     if (percent === 100) {
-        progressBar.parentElement.className = "progress progress-striped"
+        progressBar.parentElement.className = "progress progress-striped";
     } else {
-        progressBar.parentElement.className = "progress progress-striped active"
+        progressBar.parentElement.className = "progress progress-striped active";
     }
 }
-
 
 async function runHubExtraction(hubNode) {
     const hubStartTime = Date.now();
@@ -474,16 +295,17 @@ async function runHubExtraction(hubNode) {
     updateStatus('started');
 
     const discoveryLogKey = 'disc_' + Date.now().toString(36);
-    activeLogKey = discoveryLogKey;
+    activeDiscoveryLogKey = discoveryLogKey;
     let discovery;
     try {
         discovery = await $.getJSON('/api/aps/da4revit/v1/hub/projects', { hubId, logKey: discoveryLogKey });
     } catch (err) {
-        activeLogKey = null;
+        activeDiscoveryLogKey = null;
         appendDaLog('ERROR discovering hub projects: ' + (err?.responseText || err?.statusText || JSON.stringify(err)));
         updateStatus('failed');
         return;
     }
+    activeDiscoveryLogKey = null;
 
     const projects = discovery?.projects || [];
     appendDaLog('Found ' + projects.length + ' project(s) in hub.');
@@ -499,45 +321,71 @@ async function runHubExtraction(hubNode) {
     }
 
     if (runnable.length === 0) {
-        appendDaLog('No runnable projects found in this hub.');
+        appendDaLog('No runnable projects found in this hub. (Total time: ' + formatElapsed(Date.now() - hubStartTime) + ')');
         updateStatus('failed');
         return;
     }
 
-    let anyFailed = false;
-    for (let i = 0; i < runnable.length; i++) {
-        if (batchCancelled) {
-            appendDaLog('Batch cancelled by user.');
-            updateStatus('cancelled');
-            return;
-        }
-        const proj = runnable[i];
-        appendDaLog('\n=== [' + (i + 1) + '/' + runnable.length + '] Running project: ' + proj.projectName + ' ===');
-        try {
-            currentWorkitemDeferred = $.Deferred();
-            const res = await $.ajax({
-                url: '/api/aps/da4revit/v1/revit/project-excel',
-                type: 'POST',
-                contentType: 'application/json',
-                dataType: 'json',
-                data: JSON.stringify(proj)
-            });
-            activeLogKey = res.logKey || null;
-            workingItem = res.workItemId;
-            appendDaLog('WorkItem submitted: ' + res.workItemId + ' (' + res.workItemStatus + ') for ' + res.modelCount + ' model(s)');
-            updateStatus(res.workItemStatus);
-            startWorkitemPolling(workingItem);
-            const finalStatus = await currentWorkitemDeferred.promise();
-            if (finalStatus !== 'completed') anyFailed = true;
-        } catch (err) {
-            anyFailed = true;
-            currentWorkitemDeferred = null;
-            appendDaLog('ERROR on project ' + proj.projectName + ': ' + (err?.responseText || err?.statusText || JSON.stringify(err)));
+    const workerCount = Math.min(MAX_CONCURRENT_WORKITEMS, runnable.length);
+    appendDaLog('Starting parallel execution for ' + runnable.length + ' project(s) with concurrency = ' + workerCount + '...');
+    updateStatus('pending', '0/' + runnable.length + ' done');
+
+    let nextIndex = 0;
+    let completedCount = 0;
+    let failedCount = 0;
+
+    async function runWorker() {
+        while (!batchCancelled) {
+            const idx = nextIndex++;
+            if (idx >= runnable.length) break;
+            const proj = runnable[idx];
+            appendDaLog('[' + (idx + 1) + '/' + runnable.length + '] Submitting project: ' + proj.projectName);
+            try {
+                const res = await $.ajax({
+                    url: '/api/aps/da4revit/v1/revit/project-excel',
+                    type: 'POST',
+                    contentType: 'application/json',
+                    dataType: 'json',
+                    data: JSON.stringify(proj)
+                });
+                const entry = {
+                    workitemId: res.workItemId,
+                    projectName: proj.projectName,
+                    logKey: res.logKey || null,
+                    pollTimer: null,
+                    lastPolledStatus: null,
+                    pollStartTime: Date.now(),
+                    lastHeartbeatAt: Date.now(),
+                    deferred: $.Deferred(),
+                    settled: false
+                };
+                activeWorkitems.set(entry.workitemId, entry);
+                appendDaLog('[' + proj.projectName + '] WorkItem submitted: ' + res.workItemId + ' (' + res.workItemStatus + ') for ' + res.modelCount + ' model(s)');
+                startWorkitemPolling(entry);
+                const finalStatus = await entry.deferred.promise();
+                if (finalStatus === 'completed') completedCount++;
+                else failedCount++;
+            } catch (err) {
+                failedCount++;
+                appendDaLog('ERROR on project ' + proj.projectName + ': ' + (err?.responseText || err?.statusText || JSON.stringify(err)));
+            }
+            const doneCount = completedCount + failedCount;
+            const pct = Math.max(30, Math.min(99, Math.round((doneCount / runnable.length) * 100)));
+            setProgress(pct, 'parametersUpdateProgressBar');
+            $('#statusText').html('<h4>Step 2/3: Running Design Automation (' + doneCount + '/' + runnable.length + ' done)</h4>');
         }
     }
 
-    appendDaLog('\n=== Hub extraction finished (Total time: ' + formatElapsed(Date.now() - hubStartTime) + ') ===');
-    updateStatus(anyFailed ? 'failed' : 'completed');
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+    const totalTime = formatElapsed(Date.now() - hubStartTime);
+    if (batchCancelled) {
+        appendDaLog('\n=== Hub extraction cancelled (Total time: ' + totalTime + ', Succeeded: ' + completedCount + ', Failed: ' + failedCount + ') ===');
+        updateStatus('cancelled');
+    } else {
+        appendDaLog('\n=== Hub extraction finished (Total time: ' + totalTime + ', Succeeded: ' + completedCount + ', Failed: ' + failedCount + ') ===');
+        updateStatus(failedCount > 0 ? 'failed' : 'completed');
+    }
 }
 
 function formatElapsed(ms) {
@@ -547,9 +395,6 @@ function formatElapsed(ms) {
     const secs = totalSecs % 60;
     return hrs > 0 ? `${hrs}h ${mins}m ${secs}s` : `${mins}m ${secs}s`;
 }
-
-
-var disciplineAlertTimer = null;
 
 function showDisciplineAlert(isPositive, message) {
     const el = $('#disciplineAlert');
