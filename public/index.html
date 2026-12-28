@@ -91,12 +91,12 @@
             <h4>Select a hub to extract projects data</h4>
           </label>
         </div>
-        <div class="panel panel-default fill">
+        <div class="panel panel-default" style="flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0;">
           <div class="panel-heading" data-toggle="tooltip" style="padding: 0px;">
             <span id="refreshSourceHubs" class="glyphicon glyphicon-refresh" style="cursor: pointer; display: none"
               title="Refresh list of files"></span>
           </div>
-          <div id="sourceHubs">
+          <div id="sourceHubs" style="flex: 1; min-height: 0; height: auto;">
             <div style="padding-top: 100px; text-align: center;">
               <br />
               <br />
@@ -107,34 +107,16 @@
         </div>
       </div>
 
-      <div class="col-sm-6 fill">
-        <div class="row fill">
-          <div class="col-sm-11 fill">
-            <div style="padding-top: 10px; text-align: center;">
-              <h2><b>GHD Americas Revit extraction tool</b></h2>
-            </div>
-            <div id="apsViewer">
-            </div>
-            <div class="col-sm-1"></div>
-          </div>
-        </div>
-      </div>
-      <div class="col-sm-3 fill" style="display: flex; flex-direction: column; padding-bottom: 12px;">
+      <div class="col-sm-6 fill" style="display: flex; flex-direction: column; padding-bottom: 12px;">
         <div class="row">
           <div style="padding-top: 10px; text-align: center;">
-            <h4><b>Revit data exporting</b></h4>
+            <h2><b>GHD Americas Revit extraction tool</b></h2>
           </div>
         </div>
         <div class="row" style="flex: 1; min-height: 0; display: flex; flex-direction: column;">
-          <div
-            style="padding-top: 10px; text-align: center; flex: 1; min-height: 0; display: flex; flex-direction: column;">
-            <!-- </div> -->
-
-
+          <div style="padding: 10px 15px 0 15px; text-align: center; flex: 1; min-height: 0; display: flex; flex-direction: column;">
             <div class="btn-group btn-lg">
-
               <div style="padding-top: 10px;">
-
                 <button class="btn btn-primary" id="startWorkitem">
                   <span class="glyphicon glyphicon-play"></span>Execute
                 </button>
@@ -149,20 +131,18 @@
                 <label id="statusText">
                   <h4>Progress</h4>
                 </label>
-                <div id="disciplineAlert" style="display: none; margin-top: 6px; margin-bottom: 6px; padding: 8px 12px;"
-                  role="alert"></div>
+                <div id="disciplineAlert" style="display: none; margin-top: 6px; margin-bottom: 6px; padding: 8px 12px;" role="alert"></div>
               </div>
             </div>
             <div class="row" style="flex: 1; min-height: 0; display: flex; flex-direction: column;">
               <div style="flex: 1; min-height: 0; display: flex; flex-direction: column;">
                 <div class="progress progress-striped active">
-                  <div id='parametersUpdateProgressBar' class="progress-bar progress-bar-success" role="progressbar"
+                  <div id="parametersUpdateProgressBar" class="progress-bar progress-bar-success" role="progressbar"
                     aria-valuenow="60" aria-valuemin="0" aria-valuemax="100" style="width: 0%;">
                     <span class="sr-only">40% 完成</span>
                   </div>
                 </div>
-                <div
-                  style="text-align: left; margin-top: 10px; flex: 1; min-height: 0; display: flex; flex-direction: column;">
+                <div style="text-align: left; margin-top: 10px; flex: 1; min-height: 0; display: flex; flex-direction: column;">
                   <label for="daLogPanel">
                     <h4>Log</h4>
                   </label>
@@ -171,8 +151,15 @@
                 </div>
               </div>
             </div>
-
           </div>
+        </div>
+      </div>
+      <div class="col-sm-3 fill" style="display: flex; flex-direction: column; padding-bottom: 12px;">
+        <div style="padding-top: 10px; text-align: center;">
+          <h4><b>Project viewer</b></h4>
+        </div>
+        <div class="row" style="flex: 1; min-height: 0; position: relative;">
+          <div id="apsViewer" style="height: 100%; width: 100%;"></div>
         </div>
       </div>
     </div>
